@@ -683,7 +683,10 @@ class MessageSafetyApp:
             reviewed = pd.DataFrame(columns=["profile", "text", "label", "source"])
         if "profile" not in reviewed:
             reviewed["profile"] = "sms"
+        else:
+            reviewed["profile"] = reviewed["profile"].fillna("sms").astype(str)
         reviewed = reviewed[~((reviewed["profile"] == profile) & (reviewed["text"].map(review_key) == review_key(text)))]
+        reviewed = reviewed.reset_index(drop=True)
         reviewed.loc[len(reviewed)] = {"profile": profile, "text": text, "label": label, "source": "User review"}
         reviewed.to_csv(REVIEWED_EXAMPLES_FILE, index=False, encoding="utf-8-sig")
         self.reviewed_labels[f"{profile}:{review_key(text)}"] = label
@@ -742,7 +745,9 @@ class MessageSafetyApp:
             note = "The job-posting data is in English and does not represent current Egyptian listings."
         self._set_read_only_text(
             self.explanation_box,
-            f"Features increasing the Spam score: {positive}\nFeatures decreasing the Spam score: {negative}\n\n{note}",
+            f"Word features increasing the Spam score: {positive}\n"
+            f"Word features decreasing the Spam score: {negative}\n"
+            f"The model also uses character features, which are not listed here.\n\n{note}",
         )
 
     def _draw_probability_chart(self, safe_score: float, risk_score: float) -> None:

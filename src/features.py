@@ -13,7 +13,7 @@ _NON_TEXT = re.compile(r"[^\w\s<>#@+:/.-]", flags=re.UNICODE)
 _WHITESPACE = re.compile(r"\s+")
 
 
-# Clean common text patterns before making features.
+# Clean text before vectorizing.
 def normalize_text(text: object) -> str:
     value = str(text or "").lower()
     value = value.translate(str.maketrans("٠١٢٣٤٥٦٧٨٩۰۱۲۳۴۵۶۷۸۹", "01234567890123456789"))
@@ -25,7 +25,7 @@ def normalize_text(text: object) -> str:
     return _WHITESPACE.sub(" ", value).strip()
 
 
-# Build one of the feature sets used in the comparison.
+# Build word and character TF-IDF features.
 def build_vectorizer(feature_set: str = "combined"):
     word_features = TfidfVectorizer(
         preprocessor=normalize_text,

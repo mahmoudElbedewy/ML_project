@@ -91,7 +91,9 @@
       "internal_test_errors": 24,
       "final_model_rows": 5292,
       "reviewed_examples_added": 1,
-      "model_path": "models/sms_pipeline.joblib",
+      "reviewed_examples_overriding_training": 0,
+      "final_duplicate_rows_removed": 0,
+      "model_path": "D:\\furniture\\_text_safety_final\\models\\sms_pipeline.joblib",
       "external_test": {
         "rows": 55,
         "spam_detected": 31,
@@ -199,7 +201,9 @@
       "internal_test_errors": 5,
       "final_model_rows": 596,
       "reviewed_examples_added": 0,
-      "model_path": "models/email_pipeline.joblib",
+      "reviewed_examples_overriding_training": 0,
+      "final_duplicate_rows_removed": 0,
+      "model_path": "D:\\furniture\\_text_safety_final\\models\\email_pipeline.joblib",
       "external_test": {
         "rows": 2000,
         "accuracy": 0.658,
@@ -270,7 +274,9 @@
       "internal_test_errors": 51,
       "final_model_rows": 11970,
       "reviewed_examples_added": 0,
-      "model_path": "models/jobs_pipeline.joblib",
+      "reviewed_examples_overriding_training": 0,
+      "final_duplicate_rows_removed": 0,
+      "model_path": "D:\\furniture\\_text_safety_final\\models\\jobs_pipeline.joblib",
       "external_test": {
         "rows": 0,
         "training_overlaps_removed": 0

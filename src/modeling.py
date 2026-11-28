@@ -23,7 +23,7 @@ from .config import RANDOM_STATE, TEST_SIZE
 from .features import build_vectorizer, normalize_text
 
 
-# Remove repeated text and labels that disagree.
+# Remove empty texts, duplicates, and label conflicts.
 def remove_duplicates(frame: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     original_count = len(frame)
     result = frame.copy()
@@ -36,7 +36,7 @@ def remove_duplicates(frame: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     return result.drop(columns="normalized_text"), original_count - len(result)
 
 
-# Keep paired email versions on the same side of the split.
+# Keep records from the same group together.
 def split_data(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     groups = frame.get("group_id")
     if groups is not None and groups.fillna("").astype(str).str.len().gt(0).all():
@@ -55,7 +55,7 @@ def split_data(frame: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     return frame.iloc[train_indices].reset_index(drop=True), frame.iloc[test_indices].reset_index(drop=True)
 
 
-# Calculate scores from the test labels and predictions.
+# Calculate classification metrics.
 def calculate_metrics(y_test: np.ndarray, y_pred: np.ndarray, y_prob: np.ndarray, classes: list[str]) -> dict[str, float]:
     spam_index = classes.index("spam")
     spam_scores = y_prob[:, spam_index]
@@ -70,7 +70,7 @@ def calculate_metrics(y_test: np.ndarray, y_pred: np.ndarray, y_prob: np.ndarray
     }
 
 
-# Train the main Logistic Regression model.
+# Train Logistic Regression.
 def _fit_logistic(X_train, y_train: np.ndarray, C: float = 2.0) -> LogisticRegression:
     model = LogisticRegression(
         max_iter=1200,
@@ -83,7 +83,7 @@ def _fit_logistic(X_train, y_train: np.ndarray, C: float = 2.0) -> LogisticRegre
     return model
 
 
-# Train the models and compare their test results.
+# Train and compare the classifiers.
 def train_and_evaluate(
     train: pd.DataFrame,
     test: pd.DataFrame,
@@ -93,7 +93,7 @@ def train_and_evaluate(
     feature_set: str = "combined",
 ) -> dict[str, object]:
     vectorizer = build_vectorizer(feature_set)
-    # Learn text features from training data only.
+    # Fit features on training text only.
     X_train = vectorizer.fit_transform(train["text"].tolist())
     X_test = vectorizer.transform(test["text"].tolist())
     y_train = train["label"].to_numpy()
@@ -115,7 +115,7 @@ def train_and_evaluate(
             algorithm="brute",
             n_jobs=-1,
         )
-        # Compare a weighted KNN with the main model.
+        # Compare KNN with Logistic Regression.
         knn.fit(X_train, y_train)
         knn_pred = knn.predict(X_test)
         knn_prob = knn.predict_proba(X_test)
@@ -134,7 +134,7 @@ def train_and_evaluate(
     }
 
 
-# Try model settings on a validation portion of the training data.
+# Select settings using validation data.
 def tune_models(train: pd.DataFrame, compare_knn: bool = False) -> dict[str, object]:
     groups = train.get("group_id")
     if groups is not None and groups.fillna("").astype(str).str.len().gt(0).all():
@@ -196,7 +196,7 @@ def tune_models(train: pd.DataFrame, compare_knn: bool = False) -> dict[str, obj
     }
 
 
-# Compare word and character features on the same held-out rows.
+# Compare word and character features.
 def compare_feature_sets(train: pd.DataFrame, test: pd.DataFrame) -> pd.DataFrame:
     y_train = train["label"].to_numpy()
     y_test = test["label"].to_numpy()
@@ -221,7 +221,7 @@ def compare_feature_sets(train: pd.DataFrame, test: pd.DataFrame) -> pd.DataFram
     return pd.DataFrame(rows)
 
 
-# Check several cluster counts and keep the one with the strongest silhouette score.
+# Compare possible cluster counts.
 def evaluate_cluster_counts(texts: list[str], max_clusters: int = 5) -> pd.DataFrame:
     if len(texts) < 3:
         return pd.DataFrame(columns=["cluster_count", "inertia", "silhouette"])
@@ -260,7 +260,7 @@ def evaluate_cluster_counts(texts: list[str], max_clusters: int = 5) -> pd.DataF
     return pd.DataFrame(rows)
 
 
-# Train the final model on all labeled examples.
+# Fit the model used by the app.
 def fit_final_pipeline(frame: pd.DataFrame, logistic_c: float = 2.0) -> dict[str, object]:
     vectorizer = build_vectorizer()
     X = vectorizer.fit_transform(frame["text"].tolist())
@@ -269,7 +269,7 @@ def fit_final_pipeline(frame: pd.DataFrame, logistic_c: float = 2.0) -> dict[str
     return {"vectorizer": vectorizer, "classifier": model, "classes": model.classes_}
 
 
-# Group similar spam examples to inspect common patterns.
+# Group spam texts for inspection.
 def cluster_spam_messages(texts: list[str], cluster_count: int = 5) -> pd.DataFrame:
     if len(texts) < 2:
         return pd.DataFrame(columns=["cluster", "message_count", "top_terms"])
@@ -304,7 +304,7 @@ def cluster_spam_messages(texts: list[str], cluster_count: int = 5) -> pd.DataFr
     return pd.DataFrame(rows).sort_values("cluster").reset_index(drop=True)
 
 
-# Show which words moved the score up or down.
+# Show word features that raise or lower the Spam score.
 def explain_message(pipeline: dict[str, object], text: str, limit: int = 5) -> dict[str, list[tuple[str, float]]]:
     vectorizer = pipeline["vectorizer"]
     classifier = pipeline["classifier"]
@@ -312,7 +312,12 @@ def explain_message(pipeline: dict[str, object], text: str, limit: int = 5) -> d
     names = vectorizer.get_feature_names_out()
     classes = list(classifier.classes_)
     positive_index = classes.index("spam")
-    coefficients = classifier.coef_[positive_index]
+    if classifier.coef_.shape[0] == 1:
+        coefficients = classifier.coef_[0]
+        if classes[-1] != "spam":
+            coefficients = -coefficients
+    else:
+        coefficients = classifier.coef_[positive_index]
     active = X.tocoo()
     accumulated: dict[str, float] = defaultdict(float)
 

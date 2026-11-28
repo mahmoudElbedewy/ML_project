@@ -70,7 +70,7 @@ def _language(value: str) -> str:
     return "Unknown"
 
 
-# Put each source into the same text and label format.
+# Use the same columns for each dataset.
 def _frame(rows: list[dict[str, object]]) -> pd.DataFrame:
     if not rows:
         return pd.DataFrame(columns=BASE_COLUMNS)
@@ -84,7 +84,7 @@ def _frame(rows: list[dict[str, object]]) -> pd.DataFrame:
     return result[BASE_COLUMNS].reset_index(drop=True)
 
 
-# Load the Arabic SMS examples.
+# Load native Arabic SMS.
 def _load_sms_arabic() -> pd.DataFrame:
     if not SMS_ARABIC_FILE.exists():
         raise FileNotFoundError(f"ملف الرسائل العربية غير موجود: {SMS_ARABIC_FILE}")
@@ -108,7 +108,7 @@ def _load_sms_arabic() -> pd.DataFrame:
     return result[(result["text"].str.len() > 0) & result["label"].notna()].reset_index(drop=True)
 
 
-# Keep Arabic rows from the translated SMS file.
+# Keep Arabic text from the multilingual file.
 def _load_sms_translations() -> pd.DataFrame:
     if not SMS_MULTILINGUAL_FILE.exists():
         raise FileNotFoundError(f"ملف الرسائل متعددة اللغات غير موجود: {SMS_MULTILINGUAL_FILE}")
@@ -140,7 +140,7 @@ def load_sms_data() -> pd.DataFrame:
     return pd.concat([_load_sms_arabic(), _load_sms_translations()], ignore_index=True)
 
 
-# Keep translated versions of one email in the same group.
+# Keep versions of each email in one group.
 def _load_bilingual_email_file(path: Path, label: str) -> pd.DataFrame:
     if not path.exists():
         raise FileNotFoundError(f"ملف الإيميلات غير موجود: {path}")
@@ -205,7 +205,7 @@ def load_email_external_test() -> pd.DataFrame:
     return result[(result["text"].str.len() > 0) & result["label"].notna()].reset_index(drop=True)
 
 
-# Join the job fields into one text sample.
+# Combine the job fields into one text.
 def load_jobs_data() -> pd.DataFrame:
     if not JOBS_TRAIN_FILE.exists():
         raise FileNotFoundError(f"ملف إعلانات الوظائف غير موجود: {JOBS_TRAIN_FILE}")
@@ -245,7 +245,7 @@ def load_profile_data() -> dict[str, pd.DataFrame]:
     return {"sms": load_sms_data(), "email": load_email_data(), "jobs": load_jobs_data()}
 
 
-# Load separate rows for an extra model check.
+# Load separate data for external checks.
 def load_external_challenge(profile: str) -> pd.DataFrame:
     if profile == "sms":
         if not SMS_EXTERNAL_FILE.exists():
@@ -279,7 +279,7 @@ def load_external_challenge(profile: str) -> pd.DataFrame:
     return pd.DataFrame(columns=BASE_COLUMNS)
 
 
-# Add examples that were checked by a person.
+# Load examples reviewed by the user.
 def load_reviewed_examples(profile: str | None = None) -> pd.DataFrame:
     if not REVIEWED_EXAMPLES_FILE.exists():
         return pd.DataFrame(columns=BASE_COLUMNS)

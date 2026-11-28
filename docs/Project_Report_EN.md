@@ -42,7 +42,9 @@ Records with empty text, normalized duplicates, and conflicting labels are remov
 
 ### 2.3 Data splits
 
-The internal evaluation uses a 75%/25% split. Related bilingual email versions and SMS records sharing a group identifier remain together. Model settings are selected using a validation split within the training portion. The held-out test portion is used for final internal metrics and is not used to select settings.
+The internal evaluation uses a 75%/25% split. Related email versions remain together by group identifier. SMS and job-posting records use stratified random splits because they do not have shared group identifiers. Model settings are selected using one validation split within the training portion. The held-out test portion is used for internal metrics.
+
+After internal evaluation, each saved model is refit using the cleaned data and any user-reviewed examples. A reviewed label replaces the original row when their normalized texts match. Before external evaluation, normalized text already used to fit the final model is removed from the external set. One user-reviewed SMS example is included in the current saved SMS model; it is not part of the internal test set.
 
 ## 3. Methodology
 
@@ -54,7 +56,7 @@ Text normalization converts text to lowercase, standardizes Arabic letter forms 
 - Character features: character sequences of length 3 to 5, which can capture spelling variations.
 - Combined features: word and character features used together.
 
-A feature comparison was run for SMS and email using the same training and test split and Logistic Regression with C=2.0. This isolates the effect of the feature representation.
+A feature comparison was run for SMS and email using the same training and test split and Logistic Regression with C=2.0. The combined representation was fixed for the saved models; the comparison is descriptive and was not used to choose a representation after reviewing the test results.
 
 ### 3.2 Classification
 
@@ -68,20 +70,11 @@ K-Means is applied to Spam examples in the training portion to explore recurring
 
 Spam is the positive class. Accuracy reports the proportion of correct predictions; Precision measures how often a Spam prediction is correct; Recall measures how many Spam examples are detected; F1 combines Precision and Recall; ROC AUC measures ranking across thresholds. A confusion matrix records correct and incorrect predictions by class. R-squared is not appropriate because the target is categorical.
 
-### 3.5 Project scope
+### 3.5 Model fitting and inference
 
-The implementation reaches an intermediate machine-learning scope because it combines several connected methods in one working text-classification project. Each content domain has its own binary classifier; SMS, email, and job postings are not mixed into one training set.
+Each content domain has a separate binary classifier. During evaluation, text features are fit on the training portion only. After internal metrics are calculated, the saved model is refit on the cleaned dataset and applicable user-reviewed examples. Matching reviewed text takes precedence over its original dataset label. External evaluation removes normalized text that appears in the final fitting data. The desktop application loads these saved pipelines and applies them to newly entered text.
 
-The implemented work includes:
-
-- Text normalization, duplicate removal, and removal of conflicting duplicate labels.
-- Word-level and character-level TF-IDF feature extraction, with a controlled comparison of word, character, and combined features for SMS and email.
-- Supervised classification with Logistic Regression and K-Nearest Neighbors, including validation-based selection of Logistic Regression C and KNN neighbor count for SMS and email. Job postings use the Logistic Regression baseline.
-- Unsupervised K-Means grouping, with candidate cluster counts compared using inertia and silhouette score.
-- Separate internal test evaluation, an Arabic SMS source holdout, external SMS and email checks, confusion matrices, ROC curves, and review of misclassified examples.
-- A desktop interface that loads the saved models, accepts a new text sample, and displays its predicted class and model scores.
-
-For a five-member team, the work divides into data preparation, feature experiments, supervised modelling, clustering and transfer evaluation, and metrics/interface integration. The feature and tuning experiments are broader for SMS and email; the job-posting profile remains an additional baseline comparison. The Arabic source-holdout results are reported separately because they show that performance drops when the message source changes.
+The current package contains one user-reviewed SMS example. It did not replace a row in the training data and did not overlap an external evaluation example.
 ## 4. Internal held-out results
 
 | Domain | Model | Test records | Accuracy | Precision | Recall | F1 | ROC AUC |
@@ -103,7 +96,7 @@ For a five-member team, the work divides into data preparation, feature experime
 | Email | Character TF-IDF | 96.7% | 96.1% | 97.4% | 96.7% | 0.996 |
 | Email | Word + character TF-IDF | 96.7% | 94.9% | 98.7% | 96.8% | 0.994 |
 
-The combined representation gave the best SMS F1 in this comparison, while character features alone were close. For email, the combined representation achieved the highest F1 by a small margin. These comparisons apply to the current datasets and split only.
+The combined representation had the highest SMS F1 in this comparison, with character features close behind. For email, combined and character features were effectively tied (F1 0.9677 and 0.9673). This comparison fixes C=2 for both domains; the main email model uses the validation-selected C=0.5, so its primary test metrics differ slightly. These results apply to the current datasets and split only.
 The feature results are also shown in the accompanying plots.
 
 ![SMS word and character feature comparison](../outputs/figures/sms_feature_comparison.png)
@@ -143,7 +136,7 @@ The cluster-selection charts show the candidate counts and their inertia and sil
 
 ## 7. Desktop application
 
-The Tkinter application supports SMS, email, and job-posting text. It displays the predicted class, model scores, and influential word features. Its results page includes internal metrics, feature comparisons, cluster selection summaries, and confusion matrices. After installation, the application and saved models work locally without an internet connection.
+The Tkinter application supports SMS, email, and job-posting text. It displays the predicted class, model scores, and influential word features. The word-feature explanation is partial because the classifier also uses character features. Its results page includes internal metrics, feature comparisons, cluster summaries, and confusion matrices. After installation, the application and saved models work locally without an internet connection.
 
 The displayed scores are model outputs, not calibrated real-world fraud probabilities. Text alone cannot authenticate a sender or prove that a message is safe.
 
@@ -155,6 +148,7 @@ The displayed scores are model outputs, not calibrated real-world fraud probabil
 4. The bilingual email dataset is small, and the external email test has a high false-positive rate.
 5. Job-posting data is English and does not represent current Egyptian job advertisements.
 6. The application does not examine sender identity, URLs, attachments, or email headers.
+7. Hyperparameter selection uses one validation split rather than repeated cross-validation, so the reported values describe this fixed split.
 
 The application is an academic prototype for text processing, supervised classification, unsupervised grouping, and evaluation. The available data do not support claims of reliable fraud prevention in the Egyptian market.
 

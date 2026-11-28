@@ -27,7 +27,7 @@ from .modeling import (
 PROFILE_NAMES = {"sms": "SMS and alerts", "email": "Email", "jobs": "Job postings"}
 
 
-# Save plots for the test results.
+# Save evaluation plots.
 def _save_figures(profile: str, details: dict[str, object], clusters: pd.DataFrame) -> None:
     actual = details["y_test"]
     matrix = details["confusion_matrix"]
@@ -166,7 +166,31 @@ def _without_training_duplicates(external: pd.DataFrame, training: pd.DataFrame)
     return result, removed
 
 
-# Check the final model on separate data.
+def _apply_reviewed_examples(
+    training: pd.DataFrame,
+    reviewed: pd.DataFrame,
+) -> tuple[pd.DataFrame, int, int]:
+    if reviewed.empty:
+        return training.copy(), 0, 0
+
+    reviewed = reviewed.copy()
+    reviewed["normalized_text"] = reviewed["text"].map(normalize_text)
+    reviewed = reviewed[reviewed["normalized_text"].str.len() > 0]
+    reviewed = reviewed.drop_duplicates("normalized_text", keep="last")
+    reviewed_keys = set(reviewed["normalized_text"])
+
+    training = training.copy()
+    training["normalized_text"] = training["text"].map(normalize_text)
+    overridden = int(training["normalized_text"].isin(reviewed_keys).sum())
+    training = training[~training["normalized_text"].isin(reviewed_keys)].drop(columns="normalized_text")
+    reviewed = reviewed.drop(columns="normalized_text")
+
+    combined = pd.concat([training, reviewed], ignore_index=True)
+    final_data, removed = remove_duplicates(combined)
+    return final_data, overridden, removed
+
+
+# Evaluate the model on separate data.
 def _evaluate_external(
     profile: str,
     pipeline: dict[str, object],
@@ -238,13 +262,13 @@ def main() -> None:
     error_rows: list[dict[str, object]] = []
     summary: dict[str, object] = {"random_state": RANDOM_STATE, "profiles": {}}
 
-    # Train one model for each text type.
+        # Train one model for each text type.
     for profile, raw in raw_profiles.items():
         cleaned, removed = remove_duplicates(raw)
         if cleaned["label"].nunique() != 2 or cleaned["label"].value_counts().min() < 4:
             raise ValueError(f"بيانات {PROFILE_NAMES[profile]} لا تحتوي أمثلة كافية من الفئتين.")
 
-        # Split the labeled rows for the model check.
+        # Split the labeled data.
         train, test = split_data(cleaned)
         compare_knn = profile in {"sms", "email"}
         print(
@@ -354,14 +378,14 @@ def main() -> None:
         )
         error_rows.extend(errors.to_dict(orient="records"))
 
-        # Train the saved model on all labeled examples.
-        final_data = pd.concat([cleaned, load_reviewed_examples(profile)], ignore_index=True)
-        final_data, final_removed = remove_duplicates(final_data)
+        # Apply reviewed labels before fitting the saved model.
+        reviewed = load_reviewed_examples(profile)
+        final_data, overridden_count, final_removed = _apply_reviewed_examples(cleaned, reviewed)
         final_pipeline = fit_final_pipeline(final_data, logistic_c=settings["logistic_c"])
         joblib.dump(final_pipeline, MODEL_PATHS[profile])
 
         external = load_external_challenge(profile)
-        external, overlap_count = _without_training_duplicates(external, cleaned)
+        external, overlap_count = _without_training_duplicates(external, final_data)
         external_summary = _evaluate_external(profile, final_pipeline, external, metric_rows)
         external_summary["training_overlaps_removed"] = overlap_count
 
@@ -386,13 +410,15 @@ def main() -> None:
             },
             "internal_test_errors": int(len(errors)),
             "final_model_rows": int(len(final_data)),
-            "reviewed_examples_added": int(len(load_reviewed_examples(profile))),
+            "reviewed_examples_added": int(len(reviewed)),
+            "reviewed_examples_overriding_training": overridden_count,
+            "final_duplicate_rows_removed": final_removed,
             "model_path": str(MODEL_PATHS[profile]),
             "external_test": external_summary,
             "metrics": details["metrics"].to_dict(orient="records"),
         }
 
-    # Hold out the native Arabic SMS source to check transfer from translated text.
+    # Test transfer from translated SMS to a separate Arabic source.
     sms_clean, _ = remove_duplicates(raw_profiles["sms"])
     translated_sms = sms_clean[sms_clean["source"] == "Machine-translated SMS"].reset_index(drop=True)
     native_sms = sms_clean[sms_clean["source"] == "Arabic SMS corpus"].reset_index(drop=True)
@@ -458,7 +484,7 @@ def main() -> None:
             f"F1={source_holdout['f1']:.3f}, Recall={source_holdout['recall']:.3f}."
         )
 
-    # Save the scores and dataset details.
+    # Save the results and dataset details.
     pd.DataFrame(metric_rows).to_csv(METRICS_PATH, index=False, encoding="utf-8-sig")
     pd.DataFrame(feature_rows).to_csv(OUTPUT_DIR / "feature_comparison.csv", index=False, encoding="utf-8-sig")
     pd.DataFrame(tuning_rows).to_csv(OUTPUT_DIR / "model_tuning.csv", index=False, encoding="utf-8-sig")
