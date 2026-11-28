@@ -37,9 +37,61 @@
       "training_rows": 3968,
       "test_rows": 1323,
       "feature_count": 38154,
+      "selected_settings": {
+        "logistic_regression_C": 2.0,
+        "logistic_validation_f1": 0.9099099099099099,
+        "knn_neighbors": 3,
+        "knn_validation_f1": 0.8599033816425121
+      },
+      "feature_comparison": [
+        {
+          "profile": "sms",
+          "evaluation_set": "feature_comparison_test",
+          "feature_set": "word",
+          "feature_name": "Word TF-IDF",
+          "feature_count": 8154,
+          "accuracy": 0.9758125472411187,
+          "precision": 0.9197860962566845,
+          "recall": 0.91005291005291,
+          "f1": 0.9148936170212766,
+          "roc_auc": 0.9833058051752938,
+          "rows": 1323
+        },
+        {
+          "profile": "sms",
+          "evaluation_set": "feature_comparison_test",
+          "feature_set": "char",
+          "feature_name": "Character TF-IDF",
+          "feature_count": 30000,
+          "accuracy": 0.981103552532124,
+          "precision": 0.9505494505494505,
+          "recall": 0.9153439153439153,
+          "f1": 0.9326145552560647,
+          "roc_auc": 0.9854007446600038,
+          "rows": 1323
+        },
+        {
+          "profile": "sms",
+          "evaluation_set": "feature_comparison_test",
+          "feature_set": "combined",
+          "feature_name": "Word + character TF-IDF",
+          "feature_count": 38154,
+          "accuracy": 0.981859410430839,
+          "precision": 0.9459459459459459,
+          "recall": 0.9259259259259259,
+          "f1": 0.9358288770053476,
+          "roc_auc": 0.9860539551897577,
+          "rows": 1323
+        }
+      ],
+      "cluster_selection": {
+        "selected_cluster_count": 5,
+        "silhouette": 0.03166947941765032
+      },
+      "internal_test_errors": 24,
       "final_model_rows": 5292,
       "reviewed_examples_added": 1,
-      "model_path": "D:\\arabic_message_safety_project\\models\\sms_pipeline.joblib",
+      "model_path": "models/sms_pipeline.joblib",
       "external_test": {
         "rows": 55,
         "spam_detected": 31,
@@ -48,7 +100,7 @@
       },
       "metrics": [
         {
-          "model": "Logistic Regression",
+          "model": "Logistic Regression (C=2)",
           "accuracy": 0.981859410430839,
           "precision": 0.9459459459459459,
           "recall": 0.9259259259259259,
@@ -56,12 +108,12 @@
           "roc_auc": 0.9860539551897577
         },
         {
-          "model": "K-Nearest Neighbors",
-          "accuracy": 0.9690098261526833,
-          "precision": 0.9683544303797469,
-          "recall": 0.8095238095238095,
-          "f1": 0.8818443804034583,
-          "roc_auc": 0.969511398523744
+          "model": "K-Nearest Neighbors (k=3)",
+          "accuracy": 0.9674981103552532,
+          "precision": 0.9451219512195121,
+          "recall": 0.8201058201058201,
+          "f1": 0.8781869688385269,
+          "roc_auc": 0.9562302287170011
         }
       ]
     },
@@ -93,34 +145,86 @@
       "training_rows": 446,
       "test_rows": 150,
       "feature_count": 40703,
-      "final_model_rows": 596,
-      "reviewed_examples_added": 0,
-      "model_path": "D:\\arabic_message_safety_project\\models\\email_pipeline.joblib",
-      "external_test": {
-        "rows": 2000,
-        "accuracy": 0.664,
-        "precision": 0.5980861244019139,
-        "recall": 1.0,
-        "f1": 0.7485029940119761,
-        "roc_auc": 0.912479,
-        "training_overlaps_removed": 0
+      "selected_settings": {
+        "logistic_regression_C": 0.5,
+        "logistic_validation_f1": 0.9484536082474226,
+        "knn_neighbors": 3,
+        "knn_validation_f1": 0.9292929292929293
       },
-      "metrics": [
+      "feature_comparison": [
         {
-          "model": "Logistic Regression",
+          "profile": "email",
+          "evaluation_set": "feature_comparison_test",
+          "feature_set": "word",
+          "feature_name": "Word TF-IDF",
+          "feature_count": 10703,
+          "accuracy": 0.9466666666666667,
+          "precision": 0.9146341463414634,
+          "recall": 0.9868421052631579,
+          "f1": 0.9493670886075949,
+          "roc_auc": 0.9880867709815078,
+          "rows": 150
+        },
+        {
+          "profile": "email",
+          "evaluation_set": "feature_comparison_test",
+          "feature_set": "char",
+          "feature_name": "Character TF-IDF",
+          "feature_count": 30000,
+          "accuracy": 0.9666666666666667,
+          "precision": 0.961038961038961,
+          "recall": 0.9736842105263158,
+          "f1": 0.9673202614379085,
+          "roc_auc": 0.9960881934566145,
+          "rows": 150
+        },
+        {
+          "profile": "email",
+          "evaluation_set": "feature_comparison_test",
+          "feature_set": "combined",
+          "feature_name": "Word + character TF-IDF",
+          "feature_count": 40703,
           "accuracy": 0.9666666666666667,
           "precision": 0.9493670886075949,
           "recall": 0.9868421052631579,
           "f1": 0.967741935483871,
-          "roc_auc": 0.9944879089615932
+          "roc_auc": 0.9944879089615932,
+          "rows": 150
+        }
+      ],
+      "cluster_selection": {
+        "selected_cluster_count": 2,
+        "silhouette": 0.0706788102286808
+      },
+      "internal_test_errors": 5,
+      "final_model_rows": 596,
+      "reviewed_examples_added": 0,
+      "model_path": "models/email_pipeline.joblib",
+      "external_test": {
+        "rows": 2000,
+        "accuracy": 0.658,
+        "precision": 0.5938242280285035,
+        "recall": 1.0,
+        "f1": 0.7451564828614009,
+        "roc_auc": 0.906181,
+        "training_overlaps_removed": 0
+      },
+      "metrics": [
+        {
+          "model": "Logistic Regression (C=0.5)",
+          "accuracy": 0.9666666666666667,
+          "precision": 0.9382716049382716,
+          "recall": 1.0,
+          "f1": 0.9681528662420382,
+          "roc_auc": 0.9932432432432432
         },
         {
-          "model": "K-Nearest Neighbors",
-          "accuracy": 0.9266666666666666,
-          "precision": 0.8823529411764706,
-          "recall": 0.9868421052631579,
-          "f1": 0.9316770186335404,
-          "roc_auc": 0.971728307254623
+          "model": "K-Nearest Neighbors (k=3)",
+          "accuracy": 0.92,
+          "precision": 0.8809523809523809,
+          "recall": 0.9736842105263158,
+          "f1": 0.925,
+          "roc_auc": 0.9551920341394026
         }
       ]
     },
@@ -152,16 +256,28 @@
       "training_rows": 8977,
       "test_rows": 2993,
       "feature_count": 54000,
+      "selected_settings": {
+        "logistic_regression_C": 2.0,
+        "logistic_validation_f1": null,
+        "knn_neighbors": null,
+        "knn_validation_f1": null
+      },
+      "feature_comparison": [],
+      "cluster_selection": {
+        "selected_cluster_count": 5,
+        "silhouette": 0.09178391651577696
+      },
+      "internal_test_errors": 51,
       "final_model_rows": 11970,
       "reviewed_examples_added": 0,
-      "model_path": "D:\\arabic_message_safety_project\\models\\jobs_pipeline.joblib",
+      "model_path": "models/jobs_pipeline.joblib",
       "external_test": {
         "rows": 0,
         "training_overlaps_removed": 0
       },
       "metrics": [
         {
-          "model": "Logistic Regression",
+          "model": "Logistic Regression (C=2)",
           "accuracy": 0.9829602405613097,
           "precision": 0.82,
           "recall": 0.8367346938775511,
@@ -170,6 +286,24 @@
         }
       ]
     }
+  },
+  "sms_source_holdout": {
+    "train_source": "Machine-translated SMS",
+    "test_source": "Arabic SMS corpus",
+    "train_rows": 4828,
+    "test_rows": 463,
+    "selected_C": 4.0,
+    "validation_f1": 0.9586776859504132,
+    "model": "Logistic Regression (translated-to-Arabic source holdout)",
+    "accuracy": 0.7861771058315334,
+    "precision": 0.8625,
+    "recall": 0.4394904458598726,
+    "f1": 0.5822784810126582,
+    "roc_auc": 0.9001498688647435,
+    "profile": "sms",
+    "evaluation_set": "source_holdout_test",
+    "rows": 463,
+    "interpretation": "This source-level result measures transfer from translated SMS to a separate Arabic source. It is not an estimate of current Egyptian message performance."
   },
   "limitations": [
     "The SMS translation collection is machine-translated from an English benchmark and is not native Egyptian SMS.",

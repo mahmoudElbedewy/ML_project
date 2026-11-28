@@ -1,0 +1,13 @@
+﻿profile,model,parameter,validation_f1
+sms,Logistic Regression,C=0.5,0.9049773755656109
+sms,Logistic Regression,C=2,0.9099099099099099
+sms,Logistic Regression,C=4,0.9099099099099099
+sms,K-Nearest Neighbors,k=3,0.8599033816425121
+sms,K-Nearest Neighbors,k=5,0.8390243902439024
+sms,K-Nearest Neighbors,k=7,0.8415841584158416
+email,Logistic Regression,C=0.5,0.9484536082474226
+email,Logistic Regression,C=2,0.9484536082474226
+email,Logistic Regression,C=4,0.9484536082474226
+email,K-Nearest Neighbors,k=3,0.9292929292929293
+email,K-Nearest Neighbors,k=5,0.9292929292929293
+email,K-Nearest Neighbors,k=7,0.9019607843137255

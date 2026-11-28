@@ -17,18 +17,22 @@ data/raw/*
 data/processed/
 data/reviewed_examples.csv
 
-# Keep only the models used by the desktop app
+# Keep the models used by the desktop app
 models/*
 !models/sms_pipeline.joblib
 !models/email_pipeline.joblib
 !models/jobs_pipeline.joblib
 
-# Keep the summary files and confusion matrices shown in the app
+# Keep compact evaluation results and figures for review
 outputs/*
 !outputs/metrics.csv
 !outputs/experiment_summary.json
+!outputs/feature_comparison.csv
+!outputs/model_tuning.csv
+!outputs/cluster_diagnostics.csv
+!outputs/sms_clusters.csv
+!outputs/email_clusters.csv
+!outputs/jobs_clusters.csv
 !outputs/figures/
 outputs/figures/*
-!outputs/figures/sms_confusion_matrix.png
-!outputs/figures/email_confusion_matrix.png
-!outputs/figures/jobs_confusion_matrix.png
+!outputs/figures/*.png

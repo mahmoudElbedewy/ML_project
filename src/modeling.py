@@ -14,6 +14,7 @@ from sklearn.metrics import (
     precision_score,
     recall_score,
     roc_auc_score,
+    silhouette_score,
 )
 from sklearn.model_selection import StratifiedGroupKFold, train_test_split
 from sklearn.neighbors import KNeighborsClassifier
@@ -70,11 +71,11 @@ def calculate_metrics(y_test: np.ndarray, y_pred: np.ndarray, y_prob: np.ndarray
 
 
 # Train the main Logistic Regression model.
-def _fit_logistic(X_train, y_train: np.ndarray) -> LogisticRegression:
+def _fit_logistic(X_train, y_train: np.ndarray, C: float = 2.0) -> LogisticRegression:
     model = LogisticRegression(
         max_iter=1200,
         class_weight="balanced",
-        C=2.0,
+        C=C,
         solver="liblinear",
         random_state=RANDOM_STATE,
     )
@@ -87,25 +88,28 @@ def train_and_evaluate(
     train: pd.DataFrame,
     test: pd.DataFrame,
     compare_knn: bool = False,
+    logistic_c: float = 2.0,
+    knn_neighbors: int = 5,
+    feature_set: str = "combined",
 ) -> dict[str, object]:
-    vectorizer = build_vectorizer()
+    vectorizer = build_vectorizer(feature_set)
     # Learn text features from training data only.
     X_train = vectorizer.fit_transform(train["text"].tolist())
     X_test = vectorizer.transform(test["text"].tolist())
     y_train = train["label"].to_numpy()
     y_test = test["label"].to_numpy()
 
-    model = _fit_logistic(X_train, y_train)
+    model = _fit_logistic(X_train, y_train, C=logistic_c)
     y_pred = model.predict(X_test)
     y_prob = model.predict_proba(X_test)
     classes = list(model.classes_)
-    rows = [{"model": "Logistic Regression", **calculate_metrics(y_test, y_pred, y_prob, classes)}]
+    rows = [{"model": f"Logistic Regression (C={logistic_c:g})", **calculate_metrics(y_test, y_pred, y_prob, classes)}]
     knn_pred = None
     knn_prob = None
 
     if compare_knn:
         knn = KNeighborsClassifier(
-            n_neighbors=min(5, len(train)),
+            n_neighbors=min(knn_neighbors, len(train)),
             weights="distance",
             metric="cosine",
             algorithm="brute",
@@ -115,7 +119,7 @@ def train_and_evaluate(
         knn.fit(X_train, y_train)
         knn_pred = knn.predict(X_test)
         knn_prob = knn.predict_proba(X_test)
-        rows.append({"model": "K-Nearest Neighbors", **calculate_metrics(y_test, knn_pred, knn_prob, list(knn.classes_))})
+        rows.append({"model": f"K-Nearest Neighbors (k={min(knn_neighbors, len(train))})", **calculate_metrics(y_test, knn_pred, knn_prob, list(knn.classes_))})
 
     return {
         "pipeline": {"vectorizer": vectorizer, "classifier": model, "classes": model.classes_},
@@ -130,12 +134,138 @@ def train_and_evaluate(
     }
 
 
+# Try model settings on a validation portion of the training data.
+def tune_models(train: pd.DataFrame, compare_knn: bool = False) -> dict[str, object]:
+    groups = train.get("group_id")
+    if groups is not None and groups.fillna("").astype(str).str.len().gt(0).all():
+        splitter = StratifiedGroupKFold(n_splits=5, shuffle=True, random_state=RANDOM_STATE)
+        fit_indices, validation_indices = next(
+            splitter.split(np.zeros(len(train)), train["label"], groups=groups.astype(str))
+        )
+        fit_rows = train.iloc[fit_indices].reset_index(drop=True)
+        validation_rows = train.iloc[validation_indices].reset_index(drop=True)
+    else:
+        fit_rows, validation_rows = train_test_split(
+            train,
+            test_size=0.2,
+            random_state=RANDOM_STATE,
+            stratify=train["label"],
+        )
+    vectorizer = build_vectorizer("combined")
+    X_fit = vectorizer.fit_transform(fit_rows["text"].tolist())
+    X_validation = vectorizer.transform(validation_rows["text"].tolist())
+    y_fit = fit_rows["label"].to_numpy()
+    y_validation = validation_rows["label"].to_numpy()
+    rows: list[dict[str, object]] = []
+
+    logistic_scores = []
+    for value in (0.5, 2.0, 4.0):
+        model = _fit_logistic(X_fit, y_fit, C=value)
+        predictions = model.predict(X_validation)
+        score = float(f1_score(y_validation, predictions, pos_label="spam", zero_division=0))
+        logistic_scores.append((score, value))
+        rows.append({"model": "Logistic Regression", "parameter": f"C={value:g}", "validation_f1": score})
+
+    best_logistic_f1, best_c = max(logistic_scores, key=lambda item: (item[0], -item[1]))
+    best_k = 5
+    best_knn_f1 = np.nan
+    if compare_knn:
+        knn_scores = []
+        for value in (3, 5, 7):
+            neighbors = min(value, len(fit_rows))
+            model = KNeighborsClassifier(
+                n_neighbors=neighbors,
+                weights="distance",
+                metric="cosine",
+                algorithm="brute",
+                n_jobs=-1,
+            )
+            model.fit(X_fit, y_fit)
+            predictions = model.predict(X_validation)
+            score = float(f1_score(y_validation, predictions, pos_label="spam", zero_division=0))
+            knn_scores.append((score, neighbors))
+            rows.append({"model": "K-Nearest Neighbors", "parameter": f"k={neighbors}", "validation_f1": score})
+        best_knn_f1, best_k = max(knn_scores, key=lambda item: (item[0], -item[1]))
+
+    return {
+        "logistic_c": float(best_c),
+        "logistic_validation_f1": float(best_logistic_f1),
+        "knn_neighbors": int(best_k),
+        "knn_validation_f1": float(best_knn_f1) if compare_knn else None,
+        "results": pd.DataFrame(rows),
+    }
+
+
+# Compare word and character features on the same held-out rows.
+def compare_feature_sets(train: pd.DataFrame, test: pd.DataFrame) -> pd.DataFrame:
+    y_train = train["label"].to_numpy()
+    y_test = test["label"].to_numpy()
+    rows: list[dict[str, object]] = []
+    names = {"word": "Word TF-IDF", "char": "Character TF-IDF", "combined": "Word + character TF-IDF"}
+
+    for feature_set in ("word", "char", "combined"):
+        vectorizer = build_vectorizer(feature_set)
+        X_train = vectorizer.fit_transform(train["text"].tolist())
+        X_test = vectorizer.transform(test["text"].tolist())
+        model = _fit_logistic(X_train, y_train, C=2.0)
+        predictions = model.predict(X_test)
+        probabilities = model.predict_proba(X_test)
+        row = {
+            "feature_set": feature_set,
+            "feature_name": names[feature_set],
+            "feature_count": int(X_train.shape[1]),
+            **calculate_metrics(y_test, predictions, probabilities, list(model.classes_)),
+        }
+        rows.append(row)
+
+    return pd.DataFrame(rows)
+
+
+# Check several cluster counts and keep the one with the strongest silhouette score.
+def evaluate_cluster_counts(texts: list[str], max_clusters: int = 5) -> pd.DataFrame:
+    if len(texts) < 3:
+        return pd.DataFrame(columns=["cluster_count", "inertia", "silhouette"])
+
+    vectorizer = TfidfVectorizer(
+        preprocessor=normalize_text,
+        lowercase=False,
+        token_pattern=r"(?u)\b\w+\b",
+        ngram_range=(1, 2),
+        min_df=2,
+        max_features=12000,
+        sublinear_tf=True,
+    )
+    X = vectorizer.fit_transform(texts)
+    if X.shape[1] == 0:
+        return pd.DataFrame(columns=["cluster_count", "inertia", "silhouette"])
+
+    rows = []
+    sample_size = min(300, len(texts))
+    for cluster_count in range(2, min(max_clusters, len(texts) - 1) + 1):
+        model = KMeans(n_clusters=cluster_count, random_state=RANDOM_STATE, n_init=5, max_iter=100)
+        labels = model.fit_predict(X)
+        if len(np.unique(labels)) < 2:
+            continue
+        try:
+            score = silhouette_score(
+                X,
+                labels,
+                metric="cosine",
+                sample_size=sample_size,
+                random_state=RANDOM_STATE,
+            )
+        except ValueError:
+            continue
+        rows.append({"cluster_count": cluster_count, "inertia": float(model.inertia_), "silhouette": float(score)})
+    return pd.DataFrame(rows)
+
+
 # Train the final model on all labeled examples.
-def fit_final_pipeline(frame: pd.DataFrame) -> dict[str, object]:
+def fit_final_pipeline(frame: pd.DataFrame, logistic_c: float = 2.0) -> dict[str, object]:
     vectorizer = build_vectorizer()
     X = vectorizer.fit_transform(frame["text"].tolist())
     y = frame["label"].to_numpy()
-    model = _fit_logistic(X, y)
+    model = _fit_logistic(X, y, C=logistic_c)
     return {"vectorizer": vectorizer, "classifier": model, "classes": model.classes_}
 
 

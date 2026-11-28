@@ -25,8 +25,8 @@ def normalize_text(text: object) -> str:
     return _WHITESPACE.sub(" ", value).strip()
 
 
-# Use words and character patterns as text features.
-def build_vectorizer() -> FeatureUnion:
+# Build one of the feature sets used in the comparison.
+def build_vectorizer(feature_set: str = "combined"):
     word_features = TfidfVectorizer(
         preprocessor=normalize_text,
         lowercase=False,
@@ -45,7 +45,13 @@ def build_vectorizer() -> FeatureUnion:
         max_features=30000,
         sublinear_tf=True,
     )
-    return FeatureUnion(
-        [("word", word_features), ("char", character_features)],
-        n_jobs=1,
-    )
+    if feature_set == "word":
+        return word_features
+    if feature_set == "char":
+        return character_features
+    if feature_set == "combined":
+        return FeatureUnion(
+            [("word", word_features), ("char", character_features)],
+            n_jobs=1,
+        )
+    raise ValueError("feature_set must be 'word', 'char', or 'combined'")

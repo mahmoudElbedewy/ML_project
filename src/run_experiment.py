@@ -13,11 +13,14 @@ from .data import data_counts, load_external_challenge, load_profile_data, load_
 from .features import normalize_text
 from .modeling import (
     calculate_metrics,
+    compare_feature_sets,
     cluster_spam_messages,
+    evaluate_cluster_counts,
     fit_final_pipeline,
     remove_duplicates,
     split_data,
     train_and_evaluate,
+    tune_models,
 )
 
 
@@ -28,18 +31,33 @@ PROFILE_NAMES = {"sms": "SMS and alerts", "email": "Email", "jobs": "Job posting
 def _save_figures(profile: str, details: dict[str, object], clusters: pd.DataFrame) -> None:
     actual = details["y_test"]
     matrix = details["confusion_matrix"]
-    fig, ax = plt.subplots(figsize=(6.4, 5.2))
-    image = ax.imshow(matrix, cmap="Blues")
-    ax.set_xticks([0, 1], labels=["Ham", "Spam"])
-    ax.set_yticks([0, 1], labels=["Ham", "Spam"])
-    ax.set_xlabel("Predicted")
-    ax.set_ylabel("Actual")
-    ax.set_title(f"{PROFILE_NAMES[profile]} — Logistic Regression")
+    fig, ax = plt.subplots(figsize=(7.2, 6.0), facecolor="#FFFFFF")
+    image = ax.imshow(matrix, cmap="Blues", interpolation="nearest")
+    ax.set_xticks([0, 1], labels=["Ham", "Spam"], fontsize=13)
+    ax.set_yticks([0, 1], labels=["Ham", "Spam"], fontsize=13)
+    ax.set_xlabel("Predicted label", fontsize=13, labelpad=10)
+    ax.set_ylabel("Actual label", fontsize=13, labelpad=10)
+    ax.set_title(f"{PROFILE_NAMES[profile]} — Logistic Regression", fontsize=16, fontweight="bold", pad=16)
+    ax.set_xticks(np.arange(-0.5, 2, 1), minor=True)
+    ax.set_yticks(np.arange(-0.5, 2, 1), minor=True)
+    ax.grid(which="minor", color="white", linestyle="-", linewidth=3)
+    ax.tick_params(which="minor", bottom=False, left=False)
+    threshold = matrix.max() * 0.55
     for (row, column), value in np.ndenumerate(matrix):
-        ax.text(column, row, str(value), ha="center", va="center", color="#17324D", fontsize=13)
+        label_color = "white" if value >= threshold else "#17324D"
+        ax.text(
+            column,
+            row,
+            f"{value:,}",
+            ha="center",
+            va="center",
+            color=label_color,
+            fontsize=19,
+            fontweight="bold",
+        )
     fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
     fig.tight_layout()
-    fig.savefig(FIGURE_DIR / f"{profile}_confusion_matrix.png", dpi=150)
+    fig.savefig(FIGURE_DIR / f"{profile}_confusion_matrix.png", dpi=180, facecolor=fig.get_facecolor())
     plt.close(fig)
 
     fig, ax = plt.subplots(figsize=(6.4, 5.2))
@@ -82,6 +100,59 @@ def _save_figures(profile: str, details: dict[str, object], clusters: pd.DataFra
         fig.savefig(FIGURE_DIR / f"{profile}_clusters.png", dpi=150)
         plt.close(fig)
 
+
+def _save_feature_comparison(profile: str, rows: pd.DataFrame) -> None:
+    fig, ax = plt.subplots(figsize=(7.2, 4.8))
+    chart = rows.set_index("feature_name")[["f1", "recall"]]
+    chart.plot(kind="bar", color=["#0E7490", "#E58B42"], ax=ax)
+    ax.set_ylim(0, 1)
+    ax.set_ylabel("Score")
+    ax.set_xlabel("")
+    ax.set_title(f"Word and Character Features — {PROFILE_NAMES[profile]}")
+    ax.legend(["F1", "Recall"])
+    ax.grid(axis="y", alpha=0.2)
+    ax.tick_params(axis="x", rotation=0)
+    fig.tight_layout()
+    fig.savefig(FIGURE_DIR / f"{profile}_feature_comparison.png", dpi=150)
+    plt.close(fig)
+
+
+def _save_source_confusion_matrix(matrix: np.ndarray) -> None:
+    fig, ax = plt.subplots(figsize=(6.4, 5.2), facecolor="#FFFFFF")
+    image = ax.imshow(matrix, cmap="Blues", interpolation="nearest")
+    ax.set_xticks([0, 1], labels=["Ham", "Spam"])
+    ax.set_yticks([0, 1], labels=["Ham", "Spam"])
+    ax.set_xlabel("Predicted label")
+    ax.set_ylabel("Actual label")
+    ax.set_title("SMS Source Holdout — Train: Translated, Test: Arabic")
+    threshold = matrix.max() * 0.55
+    for (row, column), value in np.ndenumerate(matrix):
+        ax.text(column, row, f"{value:,}", ha="center", va="center",
+                color="white" if value >= threshold else "#17324D", fontsize=16, fontweight="bold")
+    fig.colorbar(image, ax=ax, fraction=0.046, pad=0.04)
+    fig.tight_layout()
+    fig.savefig(FIGURE_DIR / "sms_source_holdout_confusion_matrix.png", dpi=170)
+    plt.close(fig)
+
+
+def _save_cluster_diagnostics(profile: str, rows: pd.DataFrame) -> None:
+    if rows.empty:
+        return
+    fig, left = plt.subplots(figsize=(7.2, 4.8))
+    right = left.twinx()
+    left.plot(rows["cluster_count"], rows["inertia"], marker="o", color="#3977A8", label="Inertia")
+    right.plot(rows["cluster_count"], rows["silhouette"], marker="s", color="#E58B42", label="Silhouette")
+    left.set_xlabel("Number of clusters")
+    left.set_ylabel("Inertia", color="#3977A8")
+    right.set_ylabel("Silhouette score", color="#B9631E")
+    right.set_ylim(-1, 1)
+    left.set_title(f"Choosing the Number of Text Groups — {PROFILE_NAMES[profile]}")
+    left.grid(alpha=0.2)
+    lines = left.get_lines() + right.get_lines()
+    left.legend(lines, [line.get_label() for line in lines], loc="best")
+    fig.tight_layout()
+    fig.savefig(FIGURE_DIR / f"{profile}_cluster_selection.png", dpi=150)
+    plt.close(fig)
 
 def _without_training_duplicates(external: pd.DataFrame, training: pd.DataFrame) -> tuple[pd.DataFrame, int]:
     if external.empty:
@@ -161,6 +232,10 @@ def main() -> None:
     print("Loading the SMS, email, and job-posting datasets...")
     raw_profiles = load_profile_data()
     metric_rows: list[dict[str, object]] = []
+    feature_rows: list[dict[str, object]] = []
+    tuning_rows: list[dict[str, object]] = []
+    cluster_diagnostic_rows: list[dict[str, object]] = []
+    error_rows: list[dict[str, object]] = []
     summary: dict[str, object] = {"random_state": RANDOM_STATE, "profiles": {}}
 
     # Train one model for each text type.
@@ -176,15 +251,81 @@ def main() -> None:
             f"{PROFILE_NAMES[profile]}: {len(cleaned):,} unique examples, "
             f"{len(train):,} train, {len(test):,} test."
         )
-        print(f"Training Logistic Regression{' and KNN' if compare_knn else ''} on CPU...")
-        # Train the models and score the test rows.
-        details = train_and_evaluate(train, test, compare_knn=compare_knn)
+        if profile in {"sms", "email"}:
+            print("Selecting model settings on a validation split...")
+            settings = tune_models(train, compare_knn=compare_knn)
+        else:
+            settings = {
+                "logistic_c": 2.0,
+                "logistic_validation_f1": None,
+                "knn_neighbors": 5,
+                "knn_validation_f1": None,
+                "results": pd.DataFrame(columns=["model", "parameter", "validation_f1"]),
+            }
+        selected_tuning = settings["results"].copy()
+        selected_tuning.insert(0, "profile", profile)
+        tuning_rows.extend(selected_tuning.to_dict(orient="records"))
+
+        print(
+            f"Training the selected models on CPU (Logistic Regression C={settings['logistic_c']:g}"
+            + (f", KNN k={settings['knn_neighbors']}" if compare_knn else "")
+            + ")..."
+        )
+        details = train_and_evaluate(
+            train,
+            test,
+            compare_knn=compare_knn,
+            logistic_c=settings["logistic_c"],
+            knn_neighbors=settings["knn_neighbors"],
+        )
 
         rows = details["metrics"].copy()
         rows.insert(0, "profile", profile)
         rows.insert(1, "evaluation_set", "stratified_test")
         rows["rows"] = len(test)
         metric_rows.extend(rows.to_dict(orient="records"))
+
+        if profile in {"sms", "email"}:
+            print(f"Comparing word and character features for {PROFILE_NAMES[profile]}...")
+            ablation = compare_feature_sets(train, test)
+            ablation.insert(0, "profile", profile)
+            ablation.insert(1, "evaluation_set", "feature_comparison_test")
+            ablation["rows"] = len(test)
+            for record in ablation.to_dict(orient="records"):
+                metric_rows.append(
+                    {
+                        "profile": profile,
+                        "evaluation_set": "feature_comparison_test",
+                        "model": f"Logistic Regression - {record['feature_name']}",
+                        **{key: record[key] for key in ("accuracy", "precision", "recall", "f1", "roc_auc", "rows")},
+                        "feature_count": record["feature_count"],
+                        "feature_set": record["feature_set"],
+                    }
+                )
+            feature_rows.extend(ablation.to_dict(orient="records"))
+            _save_feature_comparison(profile, ablation)
+        else:
+            ablation = pd.DataFrame()
+
+        spam_training_texts = train.loc[train["label"] == "spam", "text"].tolist()
+        cluster_diagnostics = evaluate_cluster_counts(spam_training_texts)
+        if not cluster_diagnostics.empty:
+            selected_cluster_count = int(
+                cluster_diagnostics.sort_values(
+                    ["silhouette", "cluster_count"], ascending=[False, True]
+                ).iloc[0]["cluster_count"]
+            )
+            cluster_diagnostics.insert(0, "profile", profile)
+            cluster_diagnostic_rows.extend(cluster_diagnostics.to_dict(orient="records"))
+            _save_cluster_diagnostics(profile, cluster_diagnostics)
+            selected_silhouette = float(
+                cluster_diagnostics.loc[
+                    cluster_diagnostics["cluster_count"] == selected_cluster_count, "silhouette"
+                ].iloc[0]
+            )
+        else:
+            selected_cluster_count = min(5, max(2, len(spam_training_texts) - 1))
+            selected_silhouette = None
 
         classes = list(details["pipeline"]["classifier"].classes_)
         positive_index = classes.index("spam")
@@ -199,14 +340,24 @@ def main() -> None:
         )
         predictions.to_csv(OUTPUT_DIR / f"{profile}_test_predictions.csv", index=False, encoding="utf-8-sig")
 
-        clusters = cluster_spam_messages(train.loc[train["label"] == "spam", "text"].tolist())
+        clusters = cluster_spam_messages(spam_training_texts, cluster_count=selected_cluster_count)
+        clusters.insert(0, "selected_cluster_count", selected_cluster_count)
         clusters.to_csv(OUTPUT_DIR / f"{profile}_clusters.csv", index=False, encoding="utf-8-sig")
         _save_figures(profile, details, clusters)
+
+        errors = predictions[predictions["actual"] != predictions["predicted"]].copy()
+        errors.insert(0, "profile", profile)
+        errors["error_type"] = np.where(
+            (errors["actual"] == "ham") & (errors["predicted"] == "spam"),
+            "False positive: safe text flagged",
+            "False negative: suspicious text missed",
+        )
+        error_rows.extend(errors.to_dict(orient="records"))
 
         # Train the saved model on all labeled examples.
         final_data = pd.concat([cleaned, load_reviewed_examples(profile)], ignore_index=True)
         final_data, final_removed = remove_duplicates(final_data)
-        final_pipeline = fit_final_pipeline(final_data)
+        final_pipeline = fit_final_pipeline(final_data, logistic_c=settings["logistic_c"])
         joblib.dump(final_pipeline, MODEL_PATHS[profile])
 
         external = load_external_challenge(profile)
@@ -222,6 +373,18 @@ def main() -> None:
             "training_rows": int(len(train)),
             "test_rows": int(len(test)),
             "feature_count": details["feature_count"],
+            "selected_settings": {
+                "logistic_regression_C": settings["logistic_c"],
+                "logistic_validation_f1": settings["logistic_validation_f1"],
+                "knn_neighbors": settings["knn_neighbors"] if compare_knn else None,
+                "knn_validation_f1": settings["knn_validation_f1"],
+            },
+            "feature_comparison": ablation.to_dict(orient="records"),
+            "cluster_selection": {
+                "selected_cluster_count": selected_cluster_count,
+                "silhouette": selected_silhouette,
+            },
+            "internal_test_errors": int(len(errors)),
             "final_model_rows": int(len(final_data)),
             "reviewed_examples_added": int(len(load_reviewed_examples(profile))),
             "model_path": str(MODEL_PATHS[profile]),
@@ -229,8 +392,81 @@ def main() -> None:
             "metrics": details["metrics"].to_dict(orient="records"),
         }
 
+    # Hold out the native Arabic SMS source to check transfer from translated text.
+    sms_clean, _ = remove_duplicates(raw_profiles["sms"])
+    translated_sms = sms_clean[sms_clean["source"] == "Machine-translated SMS"].reset_index(drop=True)
+    native_sms = sms_clean[sms_clean["source"] == "Arabic SMS corpus"].reset_index(drop=True)
+    source_holdout: dict[str, object] = {"rows": 0}
+    if (
+        len(translated_sms) >= 10
+        and native_sms["label"].nunique() == 2
+        and translated_sms["label"].nunique() == 2
+    ):
+        source_settings = tune_models(translated_sms, compare_knn=False)
+        source_result = train_and_evaluate(
+            translated_sms,
+            native_sms,
+            compare_knn=False,
+            logistic_c=source_settings["logistic_c"],
+        )
+        source_metrics = source_result["metrics"].iloc[0].to_dict()
+        source_metrics.update(
+            {
+                "profile": "sms",
+                "evaluation_set": "source_holdout_test",
+                "model": "Logistic Regression (translated-to-Arabic source holdout)",
+                "rows": len(native_sms),
+            }
+        )
+        metric_rows.append(source_metrics)
+        source_pipeline = source_result["pipeline"]
+        source_classes = list(source_pipeline["classifier"].classes_)
+        spam_index = source_classes.index("spam")
+        source_predictions = pd.DataFrame(
+            {
+                "text": native_sms["text"],
+                "actual": native_sms["label"],
+                "predicted": source_result["logistic_predictions"],
+                "spam_score": source_result["logistic_probabilities"][:, spam_index],
+                "source": native_sms["source"],
+            }
+        )
+        source_predictions.to_csv(
+            OUTPUT_DIR / "sms_source_holdout_predictions.csv", index=False, encoding="utf-8-sig"
+        )
+        source_errors = source_predictions[source_predictions["actual"] != source_predictions["predicted"]].copy()
+        source_errors.insert(0, "profile", "sms")
+        source_errors["error_type"] = np.where(
+            (source_errors["actual"] == "ham") & (source_errors["predicted"] == "spam"),
+            "False positive: safe text flagged",
+            "False negative: suspicious text missed",
+        )
+        error_rows.extend(source_errors.to_dict(orient="records"))
+        _save_source_confusion_matrix(source_result["confusion_matrix"])
+        source_holdout = {
+            "train_source": "Machine-translated SMS",
+            "test_source": "Arabic SMS corpus",
+            "train_rows": int(len(translated_sms)),
+            "test_rows": int(len(native_sms)),
+            "selected_C": source_settings["logistic_c"],
+            "validation_f1": source_settings["logistic_validation_f1"],
+            **source_metrics,
+            "interpretation": "This source-level result measures transfer from translated SMS to a separate Arabic source. It is not an estimate of current Egyptian message performance.",
+        }
+        print(
+            "SMS source holdout (translated train to native Arabic test): "
+            f"F1={source_holdout['f1']:.3f}, Recall={source_holdout['recall']:.3f}."
+        )
+
     # Save the scores and dataset details.
     pd.DataFrame(metric_rows).to_csv(METRICS_PATH, index=False, encoding="utf-8-sig")
+    pd.DataFrame(feature_rows).to_csv(OUTPUT_DIR / "feature_comparison.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(tuning_rows).to_csv(OUTPUT_DIR / "model_tuning.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(cluster_diagnostic_rows).to_csv(
+        OUTPUT_DIR / "cluster_diagnostics.csv", index=False, encoding="utf-8-sig"
+    )
+    pd.DataFrame(error_rows).to_csv(OUTPUT_DIR / "error_analysis.csv", index=False, encoding="utf-8-sig")
+    summary["sms_source_holdout"] = source_holdout
     summary["limitations"] = [
         "The SMS translation collection is machine-translated from an English benchmark and is not native Egyptian SMS.",
         "The Arabic SMS source is small, so the SMS result should be treated as a classroom prototype.",
@@ -242,7 +478,8 @@ def main() -> None:
 
     print("\nHeld-out results (higher is better):")
     print(pd.DataFrame(metric_rows).to_string(index=False, float_format=lambda value: f"{value:.4f}"))
-    print("\nSaved three local models and their reports. The desktop app can now open offline.")
+    print("\nSaved the models, feature comparisons, tuning results, cluster analysis, and error examples.")
+    print("The desktop app can now open offline.")
     print("Run: python -m src.gui_app")
 
 

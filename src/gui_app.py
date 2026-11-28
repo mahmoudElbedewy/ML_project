@@ -12,7 +12,7 @@ import pandas as pd
 from matplotlib.backends.backend_tkagg import FigureCanvasTkAgg
 from matplotlib.figure import Figure
 
-from .config import METADATA_PATH, METRICS_PATH, MODEL_PATHS, REVIEWED_EXAMPLES_FILE
+from .config import METADATA_PATH, METRICS_PATH, MODEL_PATHS, OUTPUT_DIR, REVIEWED_EXAMPLES_FILE
 from .data import load_reviewed_examples
 from .features import normalize_text
 from .modeling import explain_message
@@ -34,16 +34,15 @@ COLORS = {
 }
 
 PROFILE_LABELS = {
-    "sms": "رسالة SMS أو تنبيه حساب",
-    "email": "إيميل",
-    "jobs": "إعلان وظيفة",
+    "sms": "SMS / Account Alert",
+    "email": "Email",
+    "jobs": "Job Posting",
 }
 PROFILE_TERMS = {
-    "sms": {"safe": "رسالة عادية", "risk": "رسالة مزعجة أو مريبة", "item": "الرسالة"},
-    "email": {"safe": "إيميل سليم", "risk": "إيميل تصيّد أو مزعج", "item": "الإيميل"},
-    "jobs": {"safe": "إعلان يبدو سليمًا", "risk": "إعلان يبدو احتياليًا", "item": "الإعلان"},
+    "sms": {"safe": "Legitimate message", "risk": "Suspicious message", "item": "an SMS or account alert"},
+    "email": {"safe": "Legitimate email", "risk": "Suspicious email", "item": "an email"},
+    "jobs": {"safe": "Likely legitimate job posting", "risk": "Potentially fraudulent job posting", "item": "a job posting"},
 }
-
 
 def review_key(value: object) -> str:
     text = normalize_text(value)
@@ -56,7 +55,7 @@ class MessageSafetyApp:
         missing = [str(path) for path in MODEL_PATHS.values() if not path.exists()]
         if missing:
             raise FileNotFoundError(
-                "شغّل أولًا أمر التدريب: python -m src.run_experiment\n\n" + "\n".join(missing)
+                "Saved model files are missing. Train the models with: python -m src.run_experiment\n\n" + "\n".join(missing)
             )
 
         self.root = root
@@ -68,9 +67,9 @@ class MessageSafetyApp:
                 {f"{profile}:{review_key(row.text)}": row.label for row in reviewed.itertuples(index=False)}
             )
 
-        self.root.title("فاحص الرسائل والإيميلات وإعلانات الوظائف")
-        self.root.geometry("1180x850")
-        self.root.minsize(820, 600)
+        self.root.title("Text Safety Classifier")
+        self.root.geometry("1360x860")
+        self.root.minsize(1000, 680)
         self.root.configure(bg=COLORS["pale"])
         self.root.bind_all("<MouseWheel>", self._on_mousewheel, add="+")
         self.root.bind_all("<Button-4>", self._on_mousewheel_linux, add="+")
@@ -82,37 +81,43 @@ class MessageSafetyApp:
         header.pack(fill="x")
         tk.Label(
             header,
-            text="فاحص الرسائل والإيميلات وإعلانات الوظائف",
+            text="Text Safety Classifier",
             bg=COLORS["navy"],
             fg=COLORS["white"],
             font=("Segoe UI", 20, "bold"),
-            anchor="e",
+            anchor="w",
         ).pack(fill="x")
         tk.Label(
             header,
-            text="اختر نوع النص، واكتب المحتوى، ثم راجع تقييم النموذج وأسباب النتيجة.",
+            text="Analyze SMS messages, emails, and job postings.",
             bg=COLORS["navy"],
             fg="#D9E8F2",
             font=("Segoe UI", 11),
-            anchor="e",
+            anchor="w",
         ).pack(fill="x", pady=(5, 0))
 
         style = ttk.Style()
         style.theme_use("clam")
         style.configure("TNotebook", background=COLORS["pale"], borderwidth=0)
         style.configure("TNotebook.Tab", padding=(14, 8), font=("Segoe UI", 10))
-        style.configure("Treeview", rowheight=30, font=("Segoe UI", 10))
-        style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"))
+        style.configure(
+            "Treeview",
+            rowheight=30,
+            font=("Segoe UI", 10),
+            background=COLORS["white"],
+            foreground=COLORS["ink"],
+            fieldbackground=COLORS["white"],
+        )
+        style.map("Treeview", background=[("selected", COLORS["teal"])], foreground=[("selected", COLORS["white"])])
+        style.configure("Treeview.Heading", font=("Segoe UI", 10, "bold"), background="#DCE7EF", foreground=COLORS["navy"])
         self.tabs = ttk.Notebook(self.root)
         self.tabs.pack(fill="both", expand=True, padx=14, pady=(12, 14))
         self.scroll_canvases: list[tk.Canvas] = []
 
-        self.analysis_tab = self._add_scrollable_tab("تحليل نص")
-        self.results_tab = self._add_scrollable_tab("نتائج التجربة")
-        self.about_tab = self._add_scrollable_tab("شرح المشروع")
+        self.analysis_tab = self._add_scrollable_tab("Analyze Text")
+        self.results_tab = self._add_scrollable_tab("Experiment Results")
         self._build_analysis_tab()
         self._build_results_tab()
-        self._build_about_tab()
 
     def _add_scrollable_tab(self, title: str) -> tk.Frame:
         wrapper = tk.Frame(self.tabs, bg=COLORS["pale"])
@@ -167,7 +172,6 @@ class MessageSafetyApp:
         except tk.TclError:
             pass
         self.message_box.insert("insert", content)
-        self.message_box.tag_add("rtl", "1.0", "end")
         return "break"
 
     def _show_message_menu(self, event: tk.Event) -> str:
@@ -197,11 +201,11 @@ class MessageSafetyApp:
     def _build_analysis_tab(self) -> None:
         tk.Label(
             self.analysis_tab,
-            text="اختر نوع النص",
+            text="Text category",
             bg=COLORS["pale"],
             fg=COLORS["ink"],
             font=("Segoe UI", 12, "bold"),
-            anchor="e",
+            anchor="w",
         ).pack(fill="x", pady=(0, 5))
 
         self.profile_var = tk.StringVar(value=PROFILE_LABELS["sms"])
@@ -212,28 +216,43 @@ class MessageSafetyApp:
             values=list(PROFILE_LABELS.values()),
             state="readonly",
             font=("Segoe UI", 11),
-            justify="right",
+            justify="left",
         )
         self.profile_select.pack(fill="x", pady=(0, 12))
         self.profile_select.bind("<<ComboboxSelected>>", self._profile_changed)
 
+        panel_row = tk.Frame(self.analysis_tab, bg=COLORS["pale"])
+        panel_row.pack(fill="both", expand=True)
+        panel_row.grid_columnconfigure(0, weight=1, uniform="analysis_panels")
+        panel_row.grid_columnconfigure(1, weight=1, uniform="analysis_panels")
+        panel_row.grid_rowconfigure(0, weight=1)
+
+        message_panel = tk.Frame(
+            panel_row,
+            bg=COLORS["white"],
+            padx=14,
+            pady=12,
+            highlightbackground=COLORS["line"],
+            highlightthickness=1,
+        )
+        message_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
         tk.Label(
-            self.analysis_tab,
-            text="الصق النص الذي تريد فحصه",
-            bg=COLORS["pale"],
+            message_panel,
+            text="Text to analyze",
+            bg=COLORS["white"],
             fg=COLORS["ink"],
             font=("Segoe UI", 12, "bold"),
-            anchor="e",
+            anchor="w",
         ).pack(fill="x", pady=(0, 7))
 
-        message_frame = tk.Frame(self.analysis_tab, bg=COLORS["white"])
-        message_frame.pack(fill="x")
+        message_frame = tk.Frame(message_panel, bg=COLORS["white"])
+        message_frame.pack(fill="both", expand=True)
         message_scrollbar = ttk.Scrollbar(message_frame, orient="vertical")
         self.message_box = tk.Text(
             message_frame,
-            height=8,
+            height=18,
             wrap="word",
-            font=("Segoe UI", 12),
+            font=("Segoe UI", 11),
             padx=12,
             pady=10,
             relief="solid",
@@ -242,47 +261,48 @@ class MessageSafetyApp:
             yscrollcommand=message_scrollbar.set,
         )
         message_scrollbar.configure(command=self.message_box.yview)
-        self.message_box.tag_configure("rtl", justify="right")
         self.message_box.bind("<Control-v>", self._paste_message)
         self.message_box.bind("<Control-V>", self._paste_message)
         self.message_box.bind("<Shift-Insert>", self._paste_message)
         self.message_box.bind("<Control-a>", self._select_all_message)
         self.message_box.bind("<Button-3>", self._show_message_menu)
         self.message_menu = tk.Menu(self.root, tearoff=0)
-        self.message_menu.add_command(label="لصق", command=self._paste_message)
-        self.message_menu.add_command(label="نسخ", command=self._copy_message)
-        self.message_menu.add_command(label="قص", command=self._cut_message)
+        self.message_menu.add_command(label="Paste", command=self._paste_message)
+        self.message_menu.add_command(label="Copy", command=self._copy_message)
+        self.message_menu.add_command(label="Cut", command=self._cut_message)
         self.message_menu.add_separator()
-        self.message_menu.add_command(label="تحديد الكل", command=self._select_all_message)
+        self.message_menu.add_command(label="Select All", command=self._select_all_message)
         message_scrollbar.pack(side="right", fill="y")
         self.message_box.pack(side="left", fill="both", expand=True)
 
-        button_row = tk.Frame(self.analysis_tab, bg=COLORS["pale"])
-        button_row.pack(fill="x", pady=10)
-        self._button(button_row, "حلّل النص", self.analyze, COLORS["teal"]).pack(side="right", padx=(6, 0))
-        self._button(button_row, "فتح ملف نصي", self.open_text_file, COLORS["blue"]).pack(side="right", padx=6)
-        self._button(button_row, "علّمها سليمة", lambda: self.save_review("ham"), "#3977A8").pack(side="right", padx=6)
-        self._button(button_row, "علّمها مريبة", lambda: self.save_review("spam"), "#B45309").pack(side="right", padx=6)
-        self._button(button_row, "مسح", self.clear, "#637789").pack(side="right", padx=6)
+        button_row = tk.Frame(message_panel, bg=COLORS["white"])
+        button_row.pack(fill="x", pady=(9, 0))
+        for column in range(3):
+            button_row.grid_columnconfigure(column, weight=1, uniform="action_buttons")
+        self._button(button_row, "Analyze Text", self.analyze, COLORS["teal"]).grid(row=0, column=0, sticky="ew", padx=3, pady=3)
+        self._button(button_row, "Open Text File", self.open_text_file, COLORS["blue"]).grid(row=0, column=1, sticky="ew", padx=3, pady=3)
+        self._button(button_row, "Clear", self.clear, "#637789").grid(row=0, column=2, sticky="ew", padx=3, pady=3)
+        self._button(button_row, "Mark as Legitimate", lambda: self.save_review("ham"), "#3977A8").grid(row=1, column=0, columnspan=2, sticky="ew", padx=3, pady=3)
+        self._button(button_row, "Mark as Suspicious", lambda: self.save_review("spam"), "#B45309").grid(row=1, column=2, sticky="ew", padx=3, pady=3)
 
         self.result_card = tk.Frame(
-            self.analysis_tab,
+            panel_row,
             bg=COLORS["white"],
-            padx=16,
-            pady=14,
+            padx=14,
+            pady=12,
             highlightbackground=COLORS["line"],
             highlightthickness=1,
         )
-        self.result_card.pack(fill="x", pady=(5, 0))
+        self.result_card.grid(row=0, column=1, sticky="nsew", padx=(8, 0))
         self.prediction_label = tk.Label(
             self.result_card,
-            text="اكتب نصًا ثم اضغط على تحليل النص",
+            text="Enter text and select Analyze Text.",
             bg=COLORS["white"],
             fg=COLORS["ink"],
             font=("Segoe UI", 14, "bold"),
-            anchor="e",
-            justify="right",
-            wraplength=1000,
+            anchor="w",
+            justify="left",
+            wraplength=500,
         )
         self.prediction_label.pack(fill="x")
         self.probability_label = tk.Label(
@@ -290,9 +310,9 @@ class MessageSafetyApp:
             text="",
             bg=COLORS["white"],
             fg=COLORS["muted"],
-            font=("Segoe UI", 11),
-            anchor="e",
-            justify="right",
+            font=("Segoe UI", 10),
+            anchor="w",
+            justify="left",
         )
         self.probability_label.pack(fill="x", pady=(6, 2))
         self.chart_frame = tk.Frame(self.result_card, bg=COLORS["white"])
@@ -300,20 +320,20 @@ class MessageSafetyApp:
 
         tk.Label(
             self.result_card,
-            text="الكلمات التي أثرت في النتيجة",
+            text="Influential words",
             bg=COLORS["white"],
             fg=COLORS["ink"],
             font=("Segoe UI", 11, "bold"),
-            anchor="e",
+            anchor="w",
         ).pack(fill="x", pady=(6, 4))
         explanation_frame = tk.Frame(self.result_card, bg=COLORS["white"])
-        explanation_frame.pack(fill="x")
+        explanation_frame.pack(fill="both", expand=True)
         explanation_scrollbar = ttk.Scrollbar(explanation_frame, orient="vertical")
         self.explanation_box = tk.Text(
             explanation_frame,
-            height=5,
+            height=10,
             wrap="word",
-            font=("Segoe UI", 11),
+            font=("Segoe UI", 10),
             bg=COLORS["white"],
             fg=COLORS["muted"],
             padx=8,
@@ -323,20 +343,19 @@ class MessageSafetyApp:
             yscrollcommand=explanation_scrollbar.set,
         )
         explanation_scrollbar.configure(command=self.explanation_box.yview)
-        self.explanation_box.tag_configure("rtl", justify="right", spacing1=3, spacing3=5)
         explanation_scrollbar.pack(side="right", fill="y")
         self.explanation_box.pack(side="left", fill="both", expand=True)
         self.explanation_box.configure(state="disabled")
 
         self.result_warning_label = tk.Label(
             self.result_card,
-            text="الدرجات تقدير نصّي من الموديل؛ لا تثبت هوية المرسل ولا تؤكد وحدها أن النص آمن أو احتيالي.",
+            text="Scores are model estimates. They do not verify the sender or prove that a message is safe or fraudulent.",
             bg=COLORS["white"],
             fg="#7A5A19",
             font=("Segoe UI", 9),
-            anchor="e",
-            justify="right",
-            wraplength=1000,
+            anchor="w",
+            justify="left",
+            wraplength=500,
         )
         self.result_warning_label.pack(fill="x", pady=(10, 0))
         self.result_card.bind("<Configure>", self._resize_result_text)
@@ -344,57 +363,72 @@ class MessageSafetyApp:
     def _build_results_tab(self) -> None:
         tk.Label(
             self.results_tab,
-            text="تقييم النماذج على نصوص لم تدخل في تدريب كل تجربة",
+            text="Model evaluation and feature experiments",
             bg=COLORS["pale"],
             fg=COLORS["ink"],
             font=("Segoe UI", 13, "bold"),
-            anchor="e",
+            anchor="w",
         ).pack(fill="x", pady=(0, 8))
 
         metrics = self._read_metrics()
         columns = ("profile", "evaluation", "model", "accuracy", "precision", "recall", "f1", "roc_auc")
         table_frame = tk.Frame(self.results_tab, bg=COLORS["pale"])
         table_frame.pack(fill="x", pady=(0, 12))
-        table = ttk.Treeview(table_frame, columns=columns, show="headings", height=8)
+        table = ttk.Treeview(table_frame, columns=columns, show="headings", height=9)
         headings = {
-            "profile": "نوع النص",
-            "evaluation": "مجموعة التقييم",
-            "model": "النموذج",
-            "accuracy": "الصحة الكلية",
-            "precision": "الإحكام",
-            "recall": "الاسترجاع",
-            "f1": "درجة F1",
-            "roc_auc": "مساحة ROC",
+            "profile": "Text Type",
+            "evaluation": "Evaluation Set",
+            "model": "Model",
+            "accuracy": "Accuracy (%)",
+            "precision": "Precision (%)",
+            "recall": "Recall (%)",
+            "f1": "F1 Score (%)",
+            "roc_auc": "ROC AUC (%)",
         }
-        widths = {"profile": 125, "evaluation": 190, "model": 175, "accuracy": 100, "precision": 90, "recall": 95, "f1": 90, "roc_auc": 95}
+        widths = {"profile": 135, "evaluation": 185, "model": 300, "accuracy": 110, "precision": 115, "recall": 105, "f1": 105, "roc_auc": 115}
         for column in columns:
             table.heading(column, text=headings[column])
             table.column(column, width=widths[column], anchor="center", stretch=True)
         if not metrics.empty:
+            evaluation_names = {
+                "stratified_test": "Internal holdout",
+                "independent_external_test": "Independent external",
+                "positive_only_external_challenge": "Positive-only challenge",
+                "feature_comparison_test": "Feature comparison",
+                "source_holdout_test": "SMS source holdout",
+            }
             for _, row in metrics.iterrows():
                 evaluation = str(row.get("evaluation_set", ""))
-                evaluation_display = {
-                    "stratified_test": "اختبار داخلي",
-                    "independent_external_test": "اختبار خارجي مستقل",
-                    "positive_only_external_challenge": "رسائل احتيال فقط",
-                }.get(evaluation, evaluation)
                 values = [
-                    {"sms": "SMS وتنبيهات", "email": "إيميلات", "jobs": "وظائف"}.get(str(row.get("profile", "")), ""),
-                    evaluation_display,
-                    {"Logistic Regression": "الانحدار اللوجستي", "K-Nearest Neighbors": "أقرب الجيران"}.get(
-                        str(row.get("model", "")), str(row.get("model", ""))
-                    ),
+                    {"sms": "SMS and alerts", "email": "Email", "jobs": "Job postings"}.get(str(row.get("profile", "")), str(row.get("profile", ""))),
+                    evaluation_names.get(evaluation, evaluation),
+                    str(row.get("model", "")),
                     *[self._format_metric(row.get(key)) for key in ("accuracy", "precision", "recall", "f1", "roc_auc")],
                 ]
                 table.insert("", "end", values=values)
         table_scrollbar = ttk.Scrollbar(table_frame, orient="horizontal", command=table.xview)
+        table_vertical_scrollbar = ttk.Scrollbar(table_frame, orient="vertical", command=table.yview)
         table.configure(xscrollcommand=table_scrollbar.set)
-        table.pack(fill="x")
+        table.configure(yscrollcommand=table_vertical_scrollbar.set)
+        table.pack(side="left", fill="x", expand=True)
+        table_vertical_scrollbar.pack(side="right", fill="y")
         table_scrollbar.pack(fill="x")
 
-        self.data_scope_label = self._read_only_text(self.results_tab, height=5)
+        self.data_scope_label = self._read_only_text(self.results_tab, height=6)
         self.data_scope_label.pack(fill="x", pady=(0, 10))
         self._set_data_scope()
+
+        tk.Label(
+            self.results_tab,
+            text="K-Means cluster selection",
+            bg=COLORS["pale"],
+            fg=COLORS["ink"],
+            font=("Segoe UI", 12, "bold"),
+            anchor="w",
+        ).pack(fill="x", pady=(2, 5))
+        self.cluster_summary_label = self._read_only_text(self.results_tab, height=5)
+        self.cluster_summary_label.pack(fill="x", pady=(0, 10))
+        self._set_cluster_summary()
 
         self.external_sms_label = self._read_only_text(self.results_tab, height=3)
         self.external_sms_label.pack(fill="x", pady=(0, 8))
@@ -404,65 +438,68 @@ class MessageSafetyApp:
 
         tk.Label(
             self.results_tab,
-            text="تفسير الدرجات",
+            text="How to read these results",
             bg=COLORS["pale"],
             fg=COLORS["ink"],
             font=("Segoe UI", 12, "bold"),
-            anchor="e",
+            anchor="w",
         ).pack(fill="x", pady=(8, 5))
         note = (
-            "الـAccuracy وحدها قد تخفي الأخطاء، خصوصًا في بيانات الوظائف لأن الإعلانات الاحتيالية قليلة. "
-            "راجع Precision وRecall وF1 معًا. بيانات الوظائف والإيميلات الإنجليزية لا تمثل السوق المصري، "
-            "ورسائل SMS المترجمة ليست رسائل مصرية أصلية."
+            "Precision shows how reliable a Spam alert is; Recall shows how many Spam examples were detected. "
+            "Accuracy can be misleading when one class is much larger than the other. The SMS external set contains only scams, "
+            "and the email external results include many false alerts. Feature comparison uses the same held-out records; "
+            "the SMS source holdout trains on translated messages and tests a separate Arabic corpus. Neither result represents all messages in real use."
         )
         note_box = self._read_only_text(self.results_tab, height=4)
         note_box.pack(fill="x", pady=(0, 12))
         self._set_read_only_text(note_box, note)
 
+        matrix_titles = {
+            "sms": "SMS Confusion Matrix — Logistic Regression",
+            "email": "Email Confusion Matrix — Logistic Regression",
+            "jobs": "Job Posting Confusion Matrix — Logistic Regression",
+        }
         for profile in ("sms", "email", "jobs"):
             image_path = MODEL_PATHS[profile].parent.parent / "outputs" / "figures" / f"{profile}_confusion_matrix.png"
             if image_path.exists():
                 try:
-                    image = tk.PhotoImage(file=str(image_path))
-                    image = image.subsample(2, 2)
+                    image = tk.PhotoImage(file=str(image_path)).subsample(2, 2)
                     setattr(self, f"{profile}_confusion_image", image)
                     tk.Label(
                         self.results_tab,
-                        text={"sms": "مصفوفة أخطاء SMS", "email": "مصفوفة أخطاء الإيميل", "jobs": "مصفوفة أخطاء الوظائف"}[profile],
+                        text=matrix_titles[profile],
                         bg=COLORS["pale"],
                         fg=COLORS["ink"],
                         font=("Segoe UI", 11, "bold"),
-                        anchor="e",
+                        anchor="w",
                     ).pack(fill="x", pady=(8, 3))
                     tk.Label(self.results_tab, image=image, bg=COLORS["pale"]).pack(anchor="center", pady=(0, 12))
                 except tk.TclError:
                     continue
 
-    def _build_about_tab(self) -> None:
-        text = (
-            "فكرة المشروع\n"
-            "برنامج محلي يفحص ثلاثة أنواع من النصوص: رسائل SMS وتنبيهات الحسابات، الإيميلات، وإعلانات الوظائف. "
-            "يختار المستخدم النوع، ثم يلصق النص ليحصل على تقدير من نموذج مخصص لهذا النوع.\n\n"
-            "لماذا ثلاثة نماذج؟\n"
-            "الرسالة القصيرة تختلف عن الإيميل وعن إعلان الوظيفة. لذلك يتدرّب نموذج منفصل لكل نوع بدل خلطها في تدريب واحد. "
-            "النماذج تستخدم الانحدار اللوجستي مع TF-IDF للكلمات ومقاطع الحروف. في SMS والإيميل نقارن أيضًا بخوارزمية أقرب الجيران.\n\n"
-            "مصادر البيانات\n"
-            "SMS: مجموعة عربية صغيرة، ومجموعة رسائل إنجليزية تُرجمت آليًا إلى العربية.\n"
-            "الإيميل: أمثلة عربية وإنجليزية سليمة أو تصيّد، مع مجموعة إنجليزية خارجية للاختبار.\n"
-            "الوظائف: إعلانات إنجليزية سليمة واحتيالية، مع تدريب واختبار من الجزء المصنّف.\n\n"
-            "كيف تُقرأ النتيجة؟\n"
-            "الدرجة تعبر عن نمط النص الذي تعلّمه الموديل من البيانات. الكلمات المعروضة توضح بعض السمات التي رفعت أو خفضت درجة الخطر. "
-            "هذه ليست دقة مضمونة للرسالة الجديدة وليست إثباتًا لهوية المرسل.\n\n"
-            "حدود مهمة\n"
-            "بيانات SMS المترجمة ليست رسائل مصرية أصلية. بيانات البريد والوظائف باللغة الإنجليزية، وبيانات الوظائف قديمة. "
-            "النص وحده لا يكشف دائمًا إن كان اسم البنك أو الشركة مُنتحلًا؛ فذلك يحتاج إلى فحص المرسل والرابط وترويسات البريد.\n\n"
-            "التصحيح اليدوي\n"
-            "يمكن حفظ تصنيفك للنص الحالي. يُستخدم التصحيح في تدريب المجال الذي اخترته بعد إغلاق البرنامج وإعادة تشغيل التجربة. "
-            "تصحيح رسالة واحدة يعالج هذا المثال ولا يعلّم قاعدة عامة عن كل رسائل الجهة."
+        extra_figures = (
+            ("SMS Feature Comparison", "sms_feature_comparison.png"),
+            ("SMS Source Holdout Confusion Matrix", "sms_source_holdout_confusion_matrix.png"),
         )
-        about_box = self._read_only_text(self.about_tab, height=24)
-        about_box.pack(fill="x")
-        self._set_read_only_text(about_box, text)
+        for title, filename in extra_figures:
+            image_path = OUTPUT_DIR / "figures" / filename
+            if image_path.exists():
+                try:
+                    image = tk.PhotoImage(file=str(image_path)).subsample(2, 2)
+                    setattr(self, f"extra_figure_{filename.replace('.', '_')}", image)
+                    tk.Label(
+                        self.results_tab,
+                        text=title,
+                        bg=COLORS["pale"],
+                        fg=COLORS["ink"],
+                        font=("Segoe UI", 11, "bold"),
+                        anchor="w",
+                    ).pack(fill="x", pady=(8, 3))
+                    tk.Label(self.results_tab, image=image, bg=COLORS["pale"]).pack(anchor="center", pady=(0, 12))
+                except tk.TclError:
+                    continue
+
+
 
     def _read_only_text(self, parent: tk.Widget, height: int) -> tk.Text:
         frame = tk.Frame(parent, bg=COLORS["white"])
@@ -481,7 +518,6 @@ class MessageSafetyApp:
             yscrollcommand=scrollbar.set,
         )
         scrollbar.configure(command=widget.yview)
-        widget.tag_configure("rtl", justify="right", spacing1=3, spacing3=6)
         scrollbar.pack(side="right", fill="y")
         widget.pack(side="left", fill="both", expand=True)
         frame.pack(fill="x")
@@ -493,7 +529,7 @@ class MessageSafetyApp:
     def _set_read_only_text(widget: tk.Text, value: str) -> None:
         widget.configure(state="normal")
         widget.delete("1.0", "end")
-        widget.insert("1.0", value, "rtl")
+        widget.insert("1.0", value)
         widget.configure(state="disabled")
         widget.yview_moveto(0)
 
@@ -523,34 +559,32 @@ class MessageSafetyApp:
         try:
             if pd.isna(value):
                 return "—"
-            return f"{float(value):.3f}"
+            return f"{float(value) * 100:.1f}%"
         except (TypeError, ValueError):
             return "—"
 
     def _set_data_scope(self) -> None:
         if not METADATA_PATH.exists():
-            self._set_read_only_text(self.data_scope_label, "شغّل التجربة لعرض أحجام البيانات المستخدمة.")
+            self._set_read_only_text(self.data_scope_label, "Run the experiment to display dataset sizes.")
             return
         summary = json.loads(METADATA_PATH.read_text(encoding="utf-8"))
+        names = {"sms": "SMS and alerts", "email": "Email", "jobs": "Job postings"}
         lines = []
         for profile, details in summary.get("profiles", {}).items():
             raw = details.get("raw_data", {})
             cleaned = details.get("clean_data", {})
-            name = PROFILE_LABELS.get(profile, profile)
+            name = names.get(profile, profile)
             lines.append(
-                f"{name}: {raw.get('rows', 0):,} نص قبل التنظيف، "
-                f"{cleaned.get('rows', 0):,} بعد حذف التكرار؛ "
-                f"عادي {cleaned.get('ham', 0):,} ومريب {cleaned.get('spam', 0):,}."
+                f"{name}: {raw.get('rows', 0):,} records before cleaning; "
+                f"{cleaned.get('rows', 0):,} after cleaning ({cleaned.get('ham', 0):,} Ham, {cleaned.get('spam', 0):,} Spam)."
             )
             for source, counts in cleaned.get("by_source", {}).items():
-                lines.append(
-                    f"  {source}: {counts.get('ham', 0):,} عادي و{counts.get('spam', 0):,} مريب."
-                )
+                lines.append(f"  {source}: {counts.get('ham', 0):,} Ham and {counts.get('spam', 0):,} Spam.")
         self._set_read_only_text(self.data_scope_label, "\n".join(lines))
 
     def _set_external_summaries(self) -> None:
         if not METADATA_PATH.exists():
-            message = "شغّل التجربة لعرض الاختبارات الخارجية."
+            message = "Run the experiment to display external evaluation results."
             self._set_read_only_text(self.external_sms_label, message)
             self._set_read_only_text(self.external_email_label, message)
             return
@@ -559,31 +593,64 @@ class MessageSafetyApp:
         sms = profiles.get("sms", {}).get("external_test", {})
         if sms.get("rows"):
             sms_text = (
-                f"اختبار SMS الخارجي: اكتشف الموديل {sms.get('spam_detected', 0)} من {sms['rows']} "
-                f"رسالة مصنفة احتيالًا (استرجاع {sms.get('recall', 0):.1%}). هذه المجموعة لا تحتوي رسائل سليمة، "
-                "لذلك لا نحسب منها الصحة الكلية."
+                f"External SMS challenge: detected {sms.get('spam_detected', 0)} of {sms['rows']} reported scams "
+                f"(Recall {sms.get('recall', 0):.1%}). The set contains no legitimate examples, "
+                "so Accuracy cannot be calculated."
             )
         else:
-            sms_text = "لم تتوفر مجموعة SMS خارجية للاختبار."
+            sms_text = "No external SMS challenge set was available."
         self._set_read_only_text(self.external_sms_label, sms_text)
 
         email = profiles.get("email", {}).get("external_test", {})
         if email.get("rows"):
             email_text = (
-                f"اختبار الإيميل الخارجي: {email['rows']:,} رسالة إنجليزية؛ "
-                f"الصحة {email.get('accuracy', 0):.1%}، والإحكام {email.get('precision', 0):.1%}، "
-                f"والاسترجاع {email.get('recall', 0):.1%}، وF1 {email.get('f1', 0):.3f}."
+                f"External email test: {email['rows']:,} English messages; "
+                f"Accuracy {email.get('accuracy', 0):.1%}, Precision {email.get('precision', 0):.1%}, "
+                f"Recall {email.get('recall', 0):.1%}, F1 {email.get('f1', 0):.1%}, "
+                f"ROC AUC {email.get('roc_auc', 0):.3f}."
             )
         else:
-            email_text = "لم تتوفر مجموعة إيميلات خارجية للاختبار."
+            email_text = "No external email test set was available."
         self._set_read_only_text(self.external_email_label, email_text)
+
+    def _set_cluster_summary(self) -> None:
+        path = OUTPUT_DIR / "cluster_diagnostics.csv"
+        if not path.exists():
+            self._set_read_only_text(self.cluster_summary_label, "Run the experiment to display cluster analysis.")
+            return
+        diagnostics = pd.read_csv(path)
+        if diagnostics.empty:
+            self._set_read_only_text(self.cluster_summary_label, "No usable cluster measurements were produced.")
+            return
+        names = {"sms": "SMS", "email": "Email", "jobs": "Job postings"}
+        lines = []
+        for profile in ("sms", "email", "jobs"):
+            rows = diagnostics[diagnostics["profile"] == profile]
+            if rows.empty:
+                continue
+            best = rows.sort_values(["silhouette", "cluster_count"], ascending=[False, True]).iloc[0]
+            lines.append(
+                f"{names[profile]}: selected {int(best['cluster_count'])} groups; "
+                f"silhouette score {best['silhouette']:.3f}."
+            )
+            cluster_path = OUTPUT_DIR / f"{profile}_clusters.csv"
+            if cluster_path.exists():
+                clusters = pd.read_csv(cluster_path).sort_values("cluster")
+                for _, cluster in clusters.iterrows():
+                    terms = str(cluster.get("top_terms", "")).strip()
+                    if terms:
+                        lines.append(f"  Group {int(cluster['cluster'])}: {terms}")
+        self._set_read_only_text(self.cluster_summary_label, "\n".join(lines))
 
     def _profile(self) -> str:
         return self.profile_by_label.get(self.profile_var.get(), "sms")
 
     def _profile_changed(self, _event=None) -> None:
         profile = self._profile()
-        self.prediction_label.configure(text=f"اكتب {PROFILE_TERMS[profile]['item']} ثم اضغط على تحليل النص", fg=COLORS["ink"])
+        self.prediction_label.configure(
+            text=f"Paste {PROFILE_TERMS[profile]['item']} and select Analyze Text.",
+            fg=COLORS["ink"],
+        )
         self.probability_label.configure(text="")
         self._set_read_only_text(self.explanation_box, "")
         for child in self.chart_frame.winfo_children():
@@ -591,13 +658,13 @@ class MessageSafetyApp:
 
     def open_text_file(self) -> None:
         path = filedialog.askopenfilename(
-            title="اختيار ملف نصي",
+            title="Open a text file",
             filetypes=[("Text files", "*.txt"), ("All files", "*.*")],
         )
         if path:
             content = Path(path).read_text(encoding="utf-8", errors="replace")
             self.message_box.delete("1.0", "end")
-            self.message_box.insert("1.0", content, "rtl")
+            self.message_box.insert("1.0", content)
 
     def clear(self) -> None:
         self.message_box.delete("1.0", "end")
@@ -606,7 +673,7 @@ class MessageSafetyApp:
     def save_review(self, label: str) -> None:
         text = self.message_box.get("1.0", "end").strip()
         if not text:
-            messagebox.showinfo("نص فارغ", "اكتب النص أولًا.")
+            messagebox.showinfo("Empty text", "Enter text before saving a review.")
             return
         profile = self._profile()
         REVIEWED_EXAMPLES_FILE.parent.mkdir(parents=True, exist_ok=True)
@@ -622,14 +689,14 @@ class MessageSafetyApp:
         self.reviewed_labels[f"{profile}:{review_key(text)}"] = label
         self.analyze()
         messagebox.showinfo(
-            "تم حفظ التصحيح",
-            "حُفظ المثال لهذا النوع من النصوص. أغلق الواجهة، ثم شغّل python -m src.run_experiment لإعادة التدريب.",
+            "Review saved",
+            "This example is saved for this category. Close the app and run python -m src.run_experiment to retrain the models.",
         )
 
     def analyze(self) -> None:
         text = self.message_box.get("1.0", "end").strip()
         if not text:
-            messagebox.showinfo("نص فارغ", "اكتب النص أولًا.")
+            messagebox.showinfo("Empty text", "Enter text before selecting Analyze Text.")
             return
         profile = self._profile()
         pipeline = self.models[profile]
@@ -643,51 +710,51 @@ class MessageSafetyApp:
         terms = PROFILE_TERMS[profile]
 
         if reviewed_label == "ham":
-            title = f"تصنيفك المحفوظ: {terms['safe']}"
+            title = f"Your saved label: {terms['safe']}"
             color = COLORS["teal"]
         elif reviewed_label == "spam":
-            title = f"تصنيفك المحفوظ: {terms['risk']}"
+            title = f"Your saved label: {terms['risk']}"
             color = COLORS["orange"]
         elif risk_score >= 0.5:
-            title = f"الموديل يراها أقرب إلى: {terms['risk']}"
+            title = f"Model prediction: {terms['risk']}"
             color = COLORS["orange"]
         else:
-            title = f"الموديل يراها أقرب إلى: {terms['safe']}"
+            title = f"Model prediction: {terms['safe']}"
             color = COLORS["teal"]
 
         self.prediction_label.configure(text=title, fg=color)
-        score_title = "درجات الموديل العام قبل تصحيحك:" if reviewed_label else "درجات الموديل:"
+        score_title = "Model scores before your saved label:" if reviewed_label else "Model scores:"
         self.probability_label.configure(
-            text=f"{score_title}\nدرجة النص المريب: {risk_score * 100:.1f}٪\nدرجة النص السليم: {safe_score * 100:.1f}٪"
+            text=f"{score_title}\nSpam score: {risk_score * 100:.1f}%    |    Ham score: {safe_score * 100:.1f}%"
         )
         self._draw_probability_chart(safe_score, risk_score)
 
         explanation = explain_message(pipeline, text)
-        positive = ", ".join(term for term, _ in explanation["spam"]) or "لم تظهر كلمات واضحة رفعت الدرجة."
-        negative = ", ".join(term for term, _ in explanation["ham"]) or "لم تظهر كلمات واضحة خفضت الدرجة."
+        positive = ", ".join(term for term, _ in explanation["spam"]) or "No word features increased the Spam score."
+        negative = ", ".join(term for term, _ in explanation["ham"]) or "No word features decreased the Spam score."
         if reviewed_label:
-            note = "التصنيف الظاهر محفوظ من تصحيحك؛ النسب المعروضة ما زالت درجات الموديل قبل هذا التصحيح."
+            note = "The saved label is a manual review. Scores still come from the original model."
         elif profile == "sms":
-            note = "جزء من تدريب SMS مترجم آليًا؛ قد يختلف عن رسائل الشركات المصرية."
+            note = "Part of the SMS training set is machine-translated and may differ from messages used by Egyptian companies."
         elif profile == "email":
-            note = "داتا الإيميل محدودة، والاختبار الخارجي باللغة الإنجليزية."
+            note = "The bilingual email dataset is limited; the external evaluation uses English emails."
         else:
-            note = "داتا الوظائف بالإنجليزية وقديمة؛ لا تعتبر النتيجة حكمًا على إعلان مصري."
+            note = "The job-posting data is in English and does not represent current Egyptian listings."
         self._set_read_only_text(
             self.explanation_box,
-            f"كلمات رفعت درجة الخطر: {positive}\nكلمات خفضت درجة الخطر: {negative}\n{note}",
+            f"Features increasing the Spam score: {positive}\nFeatures decreasing the Spam score: {negative}\n\n{note}",
         )
 
     def _draw_probability_chart(self, safe_score: float, risk_score: float) -> None:
         for child in self.chart_frame.winfo_children():
             child.destroy()
-        width = max(560, self.chart_frame.winfo_width() - 30)
-        figure = Figure(figsize=(min(10.5, width / 100), 1.7), dpi=100)
+        width = max(300, self.chart_frame.winfo_width() - 30)
+        figure = Figure(figsize=(min(6.2, width / 100), 1.9), dpi=100)
         axis = figure.add_subplot(111)
-        axis.barh(["Safe", "Suspicious"], [safe_score, risk_score], color=[COLORS["teal"], COLORS["orange"]])
-        axis.set_xlim(0, 1)
-        axis.set_xlabel("Model score")
-        axis.set_xticks([0, 0.25, 0.5, 0.75, 1.0])
+        axis.barh(["Ham score", "Spam score"], [safe_score * 100, risk_score * 100], color=[COLORS["teal"], COLORS["orange"]])
+        axis.set_xlim(0, 100)
+        axis.set_xlabel("Model score (%)")
+        axis.set_xticks([0, 25, 50, 75, 100])
         axis.grid(axis="x", alpha=0.2)
         figure.tight_layout(pad=0.8)
         canvas = FigureCanvasTkAgg(figure, master=self.chart_frame)
@@ -703,7 +770,7 @@ def main() -> None:
         MessageSafetyApp(root)
     except FileNotFoundError as error:
         root.destroy()
-        messagebox.showerror("النماذج غير جاهزة", str(error))
+        messagebox.showerror("Models unavailable", str(error))
         return
     root.mainloop()
 
