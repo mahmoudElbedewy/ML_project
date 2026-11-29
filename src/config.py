@@ -14,7 +14,12 @@ else:
     EMAIL_DIR = RAW_DIR / "email"
     JOBS_DIR = RAW_DIR / "jobs"
 MODEL_DIR = PROJECT_ROOT / "models"
-OUTPUT_DIR = PROJECT_ROOT / "outputs"
+REPORT_DIR = PROJECT_ROOT.parent / "Project Report"
+OUTPUT_DIR = (
+    REPORT_DIR / "outputs"
+    if (REPORT_DIR / "Project_Report_EN.md").exists()
+    else PROJECT_ROOT / "outputs"
+)
 FIGURE_DIR = OUTPUT_DIR / "figures"
 
 if USE_SUBMISSION_DATASET:
